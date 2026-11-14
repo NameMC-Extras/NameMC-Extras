@@ -318,7 +318,7 @@ select * {
     display: var(--optifine);
 }
 
-.mb-3:has(a[style*='background-color: #']) {
+.card.mb-3:has(> .card-body > .copy-button[style*='background-color']) {
     display: var(--locatorbar);
 }
 
