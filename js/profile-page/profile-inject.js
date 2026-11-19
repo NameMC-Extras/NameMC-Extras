@@ -602,12 +602,17 @@ window.addEventListener("superstorage-ready", async () => {
 
       let label = header.querySelector(':scope > .nmce-header-label');
       if (!label) {
-        label = document.createElement('span');
-        label.className = 'nmce-header-label';
-        [...header.childNodes].forEach(node => {
-          if (node !== controls && !controls.contains(node)) label.append(node);
-        });
-        header.append(label);
+        label = header.querySelector(':scope > .flex-grow-1');
+        if (label) {
+          label.classList.add('nmce-header-label');
+        } else {
+          label = document.createElement('span');
+          label.className = 'nmce-header-label';
+          [...header.childNodes].forEach(node => {
+            if (node !== controls && !controls.contains(node)) label.append(node);
+          });
+          header.append(label);
+        }
       }
 
       header.append(controls);
@@ -863,14 +868,17 @@ window.addEventListener("superstorage-ready", async () => {
         }).catch(() => { });
     }
 
-    waitForSVSelector('.skin-2d.skin-button', () => {
+    waitForSVSelector('[data-skin-tabs] .skin-grid .skin-2d.skin-button', () => {
       setTimeout(createStealBtn);
 
-      var skins = [...document.querySelectorAll(".skin-2d.skin-button")]
+      var skins = [...document.querySelectorAll('[data-skin-tabs] .skin-grid .skin-2d.skin-button')]
       var hasMultipleSkins = skins.length > 1;
       if (hasMultipleSkins) {
-        const skinsContainer = document.querySelector('.skin-2d.skin-button').parentElement.parentElement;
-        var skinsTitle = skinsContainer.parentElement.parentElement.querySelector('.card-header');
+        const skinsContainer = skins[0].closest('.skin-grid');
+        const skinsCard = skinsContainer?.closest('.card[data-skin-tabs], .card');
+        const skinsTitle = skinsCard?.querySelector(':scope > .card-header');
+        if (!skinsContainer || !skinsTitle) return;
+
         const skinControls = ensureHeaderControls(skinsTitle);
 
         skinControls.insertAdjacentHTML('afterbegin', `
@@ -879,6 +887,8 @@ window.addEventListener("superstorage-ready", async () => {
             ${skinArt ? '<i class="far fa-fw fa-border-all">' : '<i class="far fa-fw fa-border-style">'}</i>
           </a>
         `);
+        const skinArtBtn = skinControls.querySelector('#skinArtBtn');
+        const borderBtn = skinControls.querySelector('#borderBtn');
 
         waitForImage(() => {
           var resizedArt = document.createElement("canvas");
