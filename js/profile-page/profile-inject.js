@@ -2,9 +2,9 @@ const capeDB = {};
 
 class CapeTemplate {
   /**
-   * 
-   * @param {string} src 
-   * @param {string} name 
+   *
+   * @param {string} src
+   * @param {string} name
    * @param {string} description
    * @param {string} redirect
    */
@@ -191,6 +191,7 @@ window.addEventListener("superstorage-ready", async () => {
   var skinArt = superStorage.getItem("skinArt") == "true";
   var layer = true;
   var enableBedrockCapes = superStorage.getItem("bedrockCapes") === "true";
+  var enabledMccCapes = superStorage.getItem("mccCapes") === "true";
   var hideBadges2 = superStorage.getItem("hideBadges2") === "false";
   var hideCreatedAt = superStorage.getItem("hideCreatedAt") === "false";
   var createdAtNotFound = superStorage.getItem("createdAtNotFound") === "true";
@@ -278,7 +279,15 @@ window.addEventListener("superstorage-ready", async () => {
     image.onload = () => {
       const ctx = canvas.getContext("2d");
       ctx.imageSmoothingEnabled = false;
-      const scale = capeScale(image.height);
+
+      // Animated Capes
+      let scale
+      if(image.height > image.width * 2) {
+        scale = image.width / 64
+      } else {
+        scale = capeScale(image);
+      }
+
       ctx.drawImage(image, scale, scale, 10 * scale, 16 * scale, 0, 0, canvas.width, canvas.height);
       attachCapeEvents(); // only attach once
     };
@@ -544,10 +553,20 @@ window.addEventListener("superstorage-ready", async () => {
     });
   }
 
-  waitForSelector('#uuid-select', (uuid_select) => {
+  waitForSelector('#uuid-select', async (uuid_select) => {
     var username = document.querySelector('.text-nowrap[translate=no]').innerText;
 
     var uuid = uuid_select.children[0].innerText;
+    const uuidNoDash = uuid.replaceAll('-', '')
+
+    // MinecraftCapes
+    let mccData
+    if(enabledMccCapes) {
+      try {
+        const res = await fetch(`https://api.minecraftcapes.net/profile/${uuidNoDash}`)
+        mccData = await res.json()
+      } catch {}
+    }
 
     // fix uuid select
     uuid_select.onclick = (e) => {
@@ -868,6 +887,22 @@ window.addEventListener("superstorage-ready", async () => {
         }).catch(() => { });
     }
 
+    // MinecraftCapes Mod Container
+    if (enabledMccCapes && mccData?.cape_url) {
+      const capeTemplates = [
+        new CapeTemplate(
+          mccData.animated_cape_url ?? mccData.cape_url,
+          mccData.animated_cape_url ? 'Animated Cape' : 'Static Cape',
+          "",
+          `https://minecraftcapes.net/user/${uuidNoDash}`,
+          ""
+        )];
+      const clickable = `<a href="https://minecraftcapes.net" target="_blank">MinecraftCapes Mod</a>`
+      createCapeCard(capeTemplates, clickable, () => {
+        bedrockBtn.style.display = 'none';
+      }, false);
+    }
+
     waitForSVSelector('[data-skin-tabs] .skin-grid .skin-2d.skin-button', () => {
       setTimeout(createStealBtn);
 
@@ -1054,9 +1089,19 @@ window.addEventListener("superstorage-ready", async () => {
         currentSkinId = skinHash;
         currentDataModel = model;
         skinViewer.loadSkin(window.namemc.images[skinHash].src, {
-          ears: hasEars,
+          ears: hasEars && !mccData?.ear_url,
           model: model
         })
+
+        // MinecraftCapes
+        if (mccData?.ear_url) {
+          hasEars = true
+          skinViewer.loadEars(mccData.ear_url)
+        }
+
+        if (mccData?.upsideDown) {
+          skinViewer.playerWrapper.rotation.z = Math.PI;
+        }
 
         // load cape
         if (capeHash !== '') {
@@ -1146,8 +1191,8 @@ window.addEventListener("superstorage-ready", async () => {
         <div class="row justify-content-end">
           <div class="col text-end">
             <form method="POST">
-              
-                
+
+
             </form>
           </div>
         </div>
