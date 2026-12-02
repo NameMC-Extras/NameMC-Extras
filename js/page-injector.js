@@ -256,6 +256,7 @@ observer.observe(window.top.document.documentElement, {
     var hideSkinTester = superStorage.getItem("hideSkinTester") === "false";
 
     var bedrockCapes = superStorage.getItem("bedrockCapes") === "true";
+    var mccCapes = superStorage.getItem("mccCapes") == "true"
     var linksTextArea = superStorage.getItem("linksTextArea") ?? `[capes.me](https://capes.me/{uuid}), [LABY](https://laby.net/@{uuid}), [Livz](https://livzmc.net/user/{uuid}), [25Karma](https://25karma.xyz/player/{uuid}), [Crafty](https://crafty.gg/players/{uuid})`;
     var hideCreatedAt = superStorage.getItem("hideCreatedAt") === "false";
     var hideElytra = (superStorage.getItem("hideElytra") ?? "true") === "false";
@@ -472,7 +473,7 @@ observer.observe(window.top.document.documentElement, {
                                                 Custom
                                             </button>
                                         </div>
-                                        
+
                                         <div class="custom-theme-section">
                                             <div class="d-flex flex-wrap align-items-end mb-2">
                                                 <strong class="me-auto">Custom Theme:</strong>
@@ -575,6 +576,7 @@ observer.observe(window.top.document.documentElement, {
                                             <div class="btn-group w-100 toggle-group" role="group">
                                                 <button type="button" class="btn btn-outline-primary${!hideOptifine ? ' active' : ''}" id="hideOptifine" data-bs-toggle="tooltip" title="Display OptiFine capes">OptiFine</button>
                                                 <button type="button" class="btn btn-outline-primary${bedrockCapes ? ' active' : ''}" id="bedrockCapes" data-bs-toggle="tooltip" title="Show Bedrock Edition capes">Bedrock</button>
+                                                <button type="button" class="btn btn-outline-primary${mccCapes ? ' active' : ''}" id="mccCapes" data-bs-toggle="tooltip" title="Show MinecraftCapes capes">MinecraftCapes Mod</button>
                                             </div>
                                         </div>
 
@@ -1153,7 +1155,7 @@ observer.observe(window.top.document.documentElement, {
 
             waitForSelector('nav .nav-item [data-bs-theme-value]',
                 /**
-                 * @param {HTMLElement} themeButton 
+                 * @param {HTMLElement} themeButton
                  */
                 (themeButton) => {
                     const navItem = themeButton.closest('.nav-item');
