@@ -562,8 +562,10 @@ window.addEventListener("superstorage-ready", async () => {
     // MinecraftCapes
     let mccData
     if(enabledMccCapes) {
-      const res = await fetch(`https://api.minecraftcapes.net/profile/${uuidNoDash}`)
-      mccData = await res.json()
+      try {
+        const res = await fetch(`https://api.minecraftcapes.net/profile/${uuidNoDash}`)
+        mccData = await res.json()
+      } catch {}
     }
 
     // fix uuid select
@@ -886,7 +888,7 @@ window.addEventListener("superstorage-ready", async () => {
     }
 
     // MinecraftCapes Mod Container
-    if (enabledMccCapes && mccData.cape_url) {
+    if (enabledMccCapes && mccData?.cape_url) {
       const capeTemplates = [
         new CapeTemplate(
           mccData.animated_cape_url ?? mccData.cape_url,
@@ -1087,17 +1089,17 @@ window.addEventListener("superstorage-ready", async () => {
         currentSkinId = skinHash;
         currentDataModel = model;
         skinViewer.loadSkin(window.namemc.images[skinHash].src, {
-          ears: hasEars && !mccData.ear_url,
+          ears: hasEars && !mccData?.ear_url,
           model: model
         })
 
         // MinecraftCapes
-        if (mccData.ear_url) {
+        if (mccData?.ear_url) {
           hasEars = true
           skinViewer.loadEars(mccData.ear_url)
         }
 
-        if (mccData.upsideDown) {
+        if (mccData?.upsideDown) {
           skinViewer.playerWrapper.rotation.z = Math.PI;
         }
 
