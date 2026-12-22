@@ -280,15 +280,16 @@ window.addEventListener("superstorage-ready", async () => {
       const ctx = canvas.getContext("2d");
       ctx.imageSmoothingEnabled = false;
 
-      // Animated Capes
-      let scale
-      if(image.height > image.width * 2) {
-        scale = image.width / 64
-      } else {
-        scale = capeScale(image);
-      }
+      const scale = getCapeScale(image);
+      const drawFrame = (frame) => {
+        const y = frame * image.width / 2;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(image, scale, y + scale, 10 * scale, 16 * scale, 0, 0, canvas.width, canvas.height);
+      };
 
-      ctx.drawImage(image, scale, scale, 10 * scale, 16 * scale, 0, 0, canvas.width, canvas.height);
+      drawFrame(0);
+      const frames = countCapeFrames(image);
+      if (frames > 1) playCape(frames, drawFrame);
       attachCapeEvents(); // only attach once
     };
 
@@ -360,6 +361,49 @@ window.addEventListener("superstorage-ready", async () => {
     };
   };
 
+  const getCapeScale = ({ width, height }) => {
+    if (width / 22 === height / 17) return width / 22;
+    if (width / 46 === height / 22) return width / 46;
+    return width / 64;
+  };
+
+  const countCapeFrames = ({ width, height }) => Math.floor(height / (width / 2));
+
+  const playCape = (frames, drawFrame) => {
+    let frame = 0;
+    return setInterval(() => {
+      if (paused) return;
+      frame = (frame + 1) % frames;
+      drawFrame(frame);
+    }, 100);
+  };
+
+  const enableAnimatedCapes = (viewer) => {
+    const loadCape = viewer.loadCape.bind(viewer);
+    let timer;
+
+    viewer.loadCape = (source, options) => {
+      if (typeof source === "string") return loadCape(source, options);
+      clearInterval(timer);
+
+      const frames = source ? countCapeFrames(source) : 0;
+      if (frames < 2) return loadCape(source, options);
+
+      const canvas = document.createElement("canvas");
+      canvas.width = source.width;
+      canvas.height = source.width / 2;
+      canvas.getContext("2d").drawImage(source, 0, 0);
+      loadCape(canvas, options);
+
+      timer = playCape(frames, (frame) => {
+        const ctx = viewer.capeCanvas.getContext("2d");
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(source, 0, -frame * canvas.height);
+        viewer.capeTexture.needsUpdate = true;
+      });
+    };
+  };
+
   const connectNativeElytraButton = (viewer, initialCape) => {
     let elytraOn = false;
     let elytraBtn = null;
@@ -418,7 +462,7 @@ window.addEventListener("superstorage-ready", async () => {
         elytraBtn.title = elytraOn ? "No Elytra" : "Elytra";
 
         if (viewer.capeTexture) {
-          viewer.loadCape(viewer.capeCanvas.toDataURL());
+          viewer.playerObject.backEquipment = elytraOn ? "elytra" : "cape";
         }
       }, true);
     });
@@ -891,7 +935,7 @@ window.addEventListener("superstorage-ready", async () => {
     if (enabledMccCapes && mccData?.cape_url) {
       const capeTemplates = [
         new CapeTemplate(
-          mccData.animated_cape_url ?? mccData.cape_url,
+          mccData.cape_url,
           mccData.animated_cape_url ? 'Animated Cape' : 'Static Cape',
           "",
           `https://minecraftcapes.net/user/${uuidNoDash}`,
@@ -1035,6 +1079,7 @@ window.addEventListener("superstorage-ready", async () => {
         preserveDrawingBuffer: true
       });
 
+      enableAnimatedCapes(skinViewer);
       connectNativeElytraButton(
         skinViewer,
         Boolean(skinContainer.getAttribute('data-cape-hash'))
