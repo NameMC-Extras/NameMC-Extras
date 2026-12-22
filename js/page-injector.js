@@ -438,220 +438,163 @@ observer.observe(window.top.document.documentElement, {
     if (hideLocatorBar) root.style.setProperty("--locatorbar", hideLocatorBar ? 'none' : 'flex');
 
     const createSettingsButton = () => {
+        const closedSections = (superStorage.getItem("closedSettings") ?? "").split(",");
+
+        const section = (id, icon, title, body) => `
+            <details class="card mb-3" id="${id}"${closedSections.includes(id) ? "" : " open"}>
+                <summary class="card-header d-flex align-items-center py-2">
+                    <i class="fas fa-fw ${icon} me-2"></i>
+                    <strong>${title}</strong>
+                    <i class="fas fa-chevron-down ms-auto"></i>
+                </summary>
+                <div class="card-body">${body}</div>
+            </details>
+        `;
+
+        const toggle = (id, label, description, checked, attributes = "data-setting") => `
+            <label class="settings-toggle form-switch">
+                <span>
+                    ${label}
+                    ${description && `<small class="text-muted d-block">${description}</small>`}
+                </span>
+                <input class="form-check-input" type="checkbox" role="switch" id="${id}" ${attributes}${checked ? " checked" : ""}>
+            </label>
+        `;
+
+        const colorInput = (id, label, placeholder, value) => `
+            <div class="input-group mb-2">
+                <label class="input-group-text" for="${id}">${label}</label>
+                <input type="text" class="form-control" placeholder="${placeholder}" value="${value}" id="${id}" data-jscolor="{previewPosition:'right'}">
+            </div>
+        `;
+
+        const themeSection = `
+            <div class="btn-group w-100" role="group" aria-label="Theme">
+                <button type="button" class="btn btn-light" data-bs-theme-value="light" id="lightTheme">
+                    <img class="emoji" draggable="false" src="https://s.namemc.com/img/emoji/google/2600-fe0f.svg" alt="☀️">
+                    Light
+                </button>
+                <button type="button" class="btn btn-dark" data-bs-theme-value="dark" id="darkTheme">
+                    <img class="emoji" draggable="false" src="https://s.namemc.com/img/emoji/google/1f319.svg" alt=" ">
+                    Dark
+                </button>
+                <button type="button" class="btn btn-secondary" id="customTheme">
+                    <img class="emoji" draggable="false" src="https://s.namemc.com/img/emoji/google/1f308.svg" alt=" ">
+                    Custom
+                </button>
+            </div>
+            <div class="custom-theme-section dropdown mt-2">
+                <button type="button" class="btn btn-primary btn-sm w-100 dropdown-toggle" data-bs-toggle="dropdown" data-bs-auto-close="false" aria-expanded="false">
+                    <i class="fas fa-paint-brush"></i> Edit colors
+                </button>
+                <div class="dropdown-menu w-100 p-3">
+                    <div class="input-group mb-2">
+                        <label class="input-group-text" for="selectBase">Based on</label>
+                        <select class="form-select" id="selectBase">
+                            <option value="light">Light</option>
+                            <option value="dark" ${(customBase == "dark") ? "selected" : ""}>Dark</option>
+                        </select>
+                    </div>
+                    ${colorInput("custombgcolor", "Background", "#FFFFFF", customBg)}
+                    ${colorInput("customtextcolor", "Text", "#000000", customText)}
+                    ${colorInput("customlinkcolor", "Links", "#7ba7ce", customLink)}
+                    ${colorInput("custombtncolor", "Buttons", "#236DAD", customBtn)}
+                    <div class="btn-group btn-group-sm w-100 clean-control">
+                        <a class="btn bg-body-tertiary" title="Reset back to base colors" id="resetcustom" href="javascript:void(0)">
+                            <i class="fas fa-undo-alt"></i> Reset
+                        </a>
+                        <a class="btn bg-body-tertiary" title="Export custom theme" id="exportcustom" href="javascript:void(0)">
+                            <i class="fas fa-upload"></i> Export
+                        </a>
+                        <a class="btn bg-body-tertiary" title="Import custom theme" id="importcustom" href="javascript:void(0)">
+                            <i class="fas fa-download"></i> Import
+                        </a>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        const fontSection = `
+            <input type="text" class="form-control" placeholder="Default (search fonts…)" value="${customFont.replace(/"/g, '&quot;').replace(/</g, '&lt;')}" aria-label="Custom Font" id="customfont" autocomplete="off">
+            <div id="customFontMenu" class="dropdown-menu p-1 w-100 border" style="display:none;position:static;max-height:240px;overflow-y:auto;margin-top:.25rem"></div>
+            <div class="form-text mt-1 mb-2">Search or type any font. <a href="javascript:void(0)" id="customFontReset">Reset to default</a></div>
+            ${toggle("customfontcode", "Monospace text", "Also use this font for UUIDs and code", customFontCode, "")}
+            <label class="d-flex justify-content-between mt-2" for="customfontsize">
+                Font size
+                <span id="customfontsizeval" class="text-muted">${parseInt(customFontSize, 10) || 100}%</span>
+            </label>
+            <input type="range" class="form-range" id="customfontsize" min="80" max="150" step="5" value="${parseInt(customFontSize, 10) || 100}">
+        `;
+
+        const viewerSection = [
+            toggle("hideLayers", "Layers button", "Show or hide the outer skin layer", !hideLayers),
+            toggle("hideElytra", "Elytra button", "Switch between cape and elytra", !hideElytra),
+            toggle("hideSkinStealer", "Steal button", "Open the skin or cape in the tester", !hideSkinStealer)
+        ].join("");
+
+        const profileSection = [
+            toggle("hideCreatedAt", "Creation date", "", !hideCreatedAt),
+            toggle("createdAtNotFound", "Missing creation date", "Show \"Not Found\" instead of hiding the row", createdAtNotFound, ""),
+            toggle("hideBadges2", "Badges", "NameMC Extras badges", !hideBadges2),
+            toggle("hideFollowing", "Follows", "", !hideFollowing),
+            toggle("hideServers", "Favorite servers", "", !hideServers),
+            toggle("hideHeadCmd2", "Head command", "Command to get the player's head", !hideHeadCmd2),
+            toggle("hideDegreesOfSep2", "Degrees of separation", "Link between you and the player", !hideDegreesOfSep2),
+            toggle("hideLocatorBar", "Locator bar color", "", !hideLocatorBar)
+        ].join("");
+
+        const capesSection = [
+            toggle("hideOptifine", "OptiFine", "", !hideOptifine),
+            toggle("bedrockCapes", "Bedrock", "Only on verified Bedrock Viewer profiles", bedrockCapes),
+            toggle("mccCapes", "MinecraftCapes", "", mccCapes)
+        ].join("");
+
+        const siteSection = [
+            toggle("pinned", "Pinned users", "Pin profiles and list them on their own page", pinned),
+            toggle("hideSkinTester", "Skin & cape tester", "", !hideSkinTester),
+            toggle("disableAdBlock", "NameMC ads", "Refresh the page to apply", disableAdBlock, "")
+        ].join("");
+
+        const linksSection = `
+            <textarea class="form-control" id="linksTextArea" rows="4" aria-label="Profile links" placeholder="[capes.me](https://capes.me/{uuid}), [LABY](https://laby.net/@{uuid}), [Livz](https://livzmc.net/user/{uuid}), [25Karma](https://25karma.xyz/player/{uuid}), [Crafty](https://crafty.gg/players/{uuid})">${linksTextArea}</textarea>
+            <div class="form-text mb-2">Format: [Label](URL), with {uuid} and {username} as placeholders</div>
+            <button class="btn btn-primary btn-sm" id="linksTextBtn">Save</button>
+        `;
+
+        const cssSection = `
+            <textarea class="form-control font-monospace" id="customCss" rows="4" aria-label="Custom CSS" placeholder="/* Add CSS applied to every NameMC page */">${customCss.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</textarea>
+            <div class="d-flex gap-2 mt-2">
+                <button class="btn btn-primary btn-sm" id="saveCustomCss">Save</button>
+                <button class="btn btn-outline-secondary btn-sm" id="resetCustomCss">Clear</button>
+                <span class="text-muted small align-self-center" id="customCssStatus" aria-live="polite"></span>
+            </div>
+        `;
+
         const modalHTML = `
             <div class="modal fade" id="settingsModal" tabindex="-1" role="dialog" aria-labelledby="settingsModalLabel" aria-hidden="true">
-                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg" role="document" style="max-width:600px">
+                <div class="modal-dialog modal-dialog-scrollable" role="document">
                     <div class="modal-content">
-                        <div class="modal-header">
+                        <div class="modal-header py-2">
                             <h5 class="modal-title" id="settingsModalLabel">NameMC Extras Settings</h5>
-                            <button type="button" class="btn" data-bs-dismiss="modal" aria-label="Close">
+                            <button type="button" class="btn ms-auto" data-bs-dismiss="modal" aria-label="Close">
                                 <i class="fas fa-times"></i>
                             </button>
                         </div>
-                        <div class="modal-body">
-                            <div class="settings-section mb-4">
-                                <h6 class="settings-heading">
-                                    <i class="fas fa-palette me-2"></i>Theme Settings
-                                </h6>
-                                <div class="card">
-                                    <div class="card-body">
-                                        <label class="form-label mb-2">
-                                            <strong>Base Theme:</strong>
-                                            <small class="text-muted ms-2">Choose between light, dark, or custom theme</small>
-                                        </label>
-                                        <div class="btn-group w-100 mb-4" role="group" aria-label="Theme">
-                                            <button type="button" class="btn btn-light" data-bs-theme-value="light" id="lightTheme">
-                                                <img class="emoji" draggable="false" src="https://s.namemc.com/img/emoji/google/2600-fe0f.svg" alt="☀️">
-                                                Light
-                                            </button>
-                                            <button type="button" class="btn btn-dark" data-bs-theme-value="dark" id="darkTheme">
-                                                <img class="emoji" draggable="false" src="https://s.namemc.com/img/emoji/google/1f319.svg" alt=" ">
-                                                Dark
-                                            </button>
-                                            <button type="button" class="btn btn-secondary" id="customTheme">
-                                                <img class="emoji" draggable="false" src="https://s.namemc.com/img/emoji/google/1f308.svg" alt=" ">
-                                                Custom
-                                            </button>
-                                        </div>
-
-                                        <div class="custom-theme-section">
-                                            <div class="d-flex flex-wrap align-items-end mb-2">
-                                                <strong class="me-auto">Custom Theme:</strong>
-                                                <div class="btn-group btn-group-sm flex-wrap mt-2 mt-sm-0 clean-control">
-                                                    <a class="btn bg-body-tertiary" title="Reset back to base colors" id="resetcustom" href="javascript:void(0)">
-                                                        <i class="fas fa-undo-alt"></i> Reset
-                                                    </a>
-                                                    <a class="btn bg-body-tertiary" title="Export custom theme" id="exportcustom" href="javascript:void(0)">
-                                                        <i class="fas fa-upload"></i> Export
-                                                    </a>
-                                                    <a class="btn bg-body-tertiary" title="Import custom theme" id="importcustom" href="javascript:void(0)">
-                                                        <i class="fas fa-download"></i> Import
-                                                    </a>
-                                                </div>
-                                            </div>
-                                            <div class="input-group mb-2">
-                                                <span class="input-group-text">Base Theme</span>
-                                                <select class="form-select" id="selectBase">
-                                                    <option value="light">Light</option>
-                                                    <option value="dark" ${(customBase == "dark") ? "selected" : ""}>Dark</option>
-                                                </select>
-                                                <div class="form-text w-100">Select the base theme that custom colors will be built upon</div>
-                                            </div>
-                                            <div class="input-group mb-2">
-                                                <span class="input-group-text">Background</span>
-                                                <input type="text" class="form-control" placeholder="#FFFFFF" value="${customBg}" aria-label="Custom Background Color" id="custombgcolor" data-jscolor="{previewPosition:'right'}">
-                                                <div class="form-text w-100">Main background color for the website</div>
-                                            </div>
-                                            <div class="input-group mb-2">
-                                                <span class="input-group-text">Text</span>
-                                                <input type="text" class="form-control" placeholder="#000000" value="${customText}" aria-label="Custom Text Color" id="customtextcolor" data-jscolor="{previewPosition:'right'}">
-                                                <div class="form-text w-100">Primary text color used throughout the site</div>
-                                            </div>
-                                            <div class="input-group mb-2">
-                                                <span class="input-group-text">Links</span>
-                                                <input type="text" class="form-control" placeholder="#7ba7ce" value="${customLink}" aria-label="Custom Link Color" id="customlinkcolor" data-jscolor="{previewPosition:'right'}">
-                                                <div class="form-text w-100">Color for clickable links and hover states</div>
-                                            </div>
-                                            <div class="input-group">
-                                                <span class="input-group-text">Buttons</span>
-                                                <input type="text" class="form-control" placeholder="#236DAD" value="${customBtn}" aria-label="Custom Button Color" id="custombtncolor" data-jscolor="{previewPosition:'right'}">
-                                                <div class="form-text w-100">Color for interactive buttons and controls</div>
-                                            </div>
-                                        </div>
-                                        <hr class="my-3">
-                                        <div class="input-group">
-                                            <span class="input-group-text">Font</span>
-                                            <input type="text" class="form-control" placeholder="Default — search fonts…" value="${customFont.replace(/"/g, '&quot;').replace(/</g, '&lt;')}" aria-label="Custom Font" id="customfont" autocomplete="off">
-                                        </div>
-                                        <div id="customFontMenu" class="dropdown-menu p-1 w-100 border" style="display:none;position:static;max-height:240px;overflow-y:auto;margin-top:.25rem"></div>
-                                        <div class="form-text mt-1">Search or type any font. <a href="javascript:void(0)" id="customFontReset">Reset to default</a></div>
-                                        <div class="form-check form-switch mt-2">
-                                            <input class="form-check-input" type="checkbox" role="switch" id="customfontcode"${customFontCode ? " checked" : ""}>
-                                            <label class="form-check-label" for="customfontcode">Override monospace font</label>
-                                        </div>
-                                        <div class="mt-3">
-                                            <label class="form-label mb-1 d-flex justify-content-between align-items-center w-100">
-                                                <strong>Font Size</strong>
-                                                <span id="customfontsizeval" class="text-muted">${parseInt(customFontSize, 10) || 100}%</span>
-                                            </label>
-                                            <input type="range" class="form-range" id="customfontsize" min="80" max="150" step="5" value="${parseInt(customFontSize, 10) || 100}">
-                                            <div class="form-text">Scales all text. 100% = default.</div>
-                                        </div>
-                                    </div>
+                        <div class="modal-body pb-0">
+                            <div class="row">
+                                <div class="col-md-6 col-lg-4">
+                                    ${section("settings-theme", "fa-palette", "Theme", themeSection)}
+                                    ${section("settings-font", "fa-font", "Font", fontSection)}
+                                    ${section("settings-links", "fa-link", "Profile Links", linksSection)}
                                 </div>
-                            </div>
-
-                            <div class="settings-section mb-4">
-                                <h6 class="settings-heading">
-                                    <i class="fas fa-sliders-h me-2"></i>Interface Elements
-                                </h6>
-                                <div class="card">
-                                    <div class="card-body">
-                                        <div class="mb-2">
-                                            <label class="form-label"><strong>Skin Viewer Controls:</strong></label>
-                                            <div class="btn-group w-100 toggle-group" role="group">
-                                                <button type="button" class="btn btn-outline-primary${!hideLayers ? ' active' : ''}" id="hideLayers" data-bs-toggle="tooltip" title="Toggle skin layer visibility controls">
-                                                    <i class="fas fa-clone"></i> Layers
-                                                </button>
-                                                <button type="button" class="btn btn-outline-primary${!hideSkinStealer ? ' active' : ''}" id="hideSkinStealer" data-bs-toggle="tooltip" title="Enable skin download functionality">
-                                                    <i class="fas fa-user-secret"></i> Steal Skin
-                                                </button>
-                                                <button type="button" class="btn btn-outline-primary${!hideElytra ? ' active' : ''}" id="hideElytra" data-bs-toggle="tooltip" title="Show NameMC's native Elytra control">
-                                                    <i class="fas fa-dove"></i> Elytra
-                                                </button>
-                                            </div>
-                                        </div>
-
-                                        <div class="mb-2">
-                                            <label class="form-label"><strong>Profile Information:</strong></label>
-                                            <div class="btn-group w-100 toggle-group" role="group">
-                                                <button type="button" class="btn btn-outline-primary${!hideCreatedAt ? ' active' : ''}" id="hideCreatedAt" data-bs-toggle="tooltip" title="Show account creation date">Created At</button>
-                                                <button type="button" class="btn btn-outline-primary${!hideBadges2 ? ' active' : ''}" id="hideBadges2" data-bs-toggle="tooltip" title="Display profile badges">Badges</button>
-                                                <button type="button" class="btn btn-outline-primary${!hideFollowing ? ' active' : ''}" id="hideFollowing" data-bs-toggle="tooltip" title="Show following/follower information">Follows</button>
-                                            </div>
-                                        </div>
-
-                                        <div class="mb-2">
-                                            <label class="form-label"><strong>Cape Settings:</strong></label>
-                                            <div class="btn-group w-100 toggle-group" role="group">
-                                                <button type="button" class="btn btn-outline-primary${!hideOptifine ? ' active' : ''}" id="hideOptifine" data-bs-toggle="tooltip" title="Display OptiFine capes">OptiFine</button>
-                                                <button type="button" class="btn btn-outline-primary${bedrockCapes ? ' active' : ''}" id="bedrockCapes" data-bs-toggle="tooltip" title="Show Bedrock Edition capes">Bedrock</button>
-                                                <button type="button" class="btn btn-outline-primary${mccCapes ? ' active' : ''}" id="mccCapes" data-bs-toggle="tooltip" title="Show MinecraftCapes capes">MinecraftCapes Mod</button>
-                                            </div>
-                                        </div>
-
-                                        <div class="mb-2">
-                                            <label class="form-label"><strong>Additional Features:</strong></label>
-                                            <div class="btn-group w-100 toggle-group" role="group">
-                                                <button type="button" class="btn btn-outline-primary${!hideServers ? ' active' : ''}" id="hideServers" data-bs-toggle="tooltip" title="Show favorite servers on profile">Favorite Servers</button>
-                                                <button type="button" class="btn btn-outline-primary${!hideHeadCmd2 ? ' active' : ''}" id="hideHeadCmd2" data-bs-toggle="tooltip" title="Display head command">Head Command</button>
-                                                <button type="button" class="btn btn-outline-primary${!hideDegreesOfSep2 ? ' active' : ''}" id="hideDegreesOfSep2" data-bs-toggle="tooltip" title="Show degree of separation">Degree of Separation</button>
-                                                <button type="button" class="btn btn-outline-primary${!hideLocatorBar ? ' active' : ''}" id="hideLocatorBar" data-bs-toggle="tooltip" title="Hide locator bar color">Locator Bar Color</button>
-                                            </div>
-                                        </div>
-
-                                        <div>
-                                            <label class="form-label"><strong>Custom Pages:</strong></label>
-                                            <div class="btn-group w-100 toggle-group" role="group">
-                                                <button type="button" class="btn btn-outline-primary${pinned ? ' active' : ''}" id="pinned" data-bs-toggle="tooltip" title="Enable pinned users page">Pinned Users</button>
-                                                <button type="button" class="btn btn-outline-primary${!hideSkinTester ? ' active' : ''}" id="hideSkinTester" data-bs-toggle="tooltip" title="Enable skin tester">Skin Tester</button>
-                                            </div>
-                                        </div>
-                                    </div>
+                                <div class="col-md-6 col-lg-4">
+                                    ${section("settings-profile", "fa-user", "Profile", profileSection)}
+                                    ${section("settings-viewer", "fa-cube", "Skin Viewer", viewerSection)}
                                 </div>
-                            </div>
-
-                            <div class="settings-section mb-4">
-                                <h6 class="settings-heading">
-                                    <i class="fas fa-link me-2"></i>Quick Links
-                                </h6>
-                                <div class="card">
-                                    <div class="card-body">
-                                        <div>
-                                            <label for="linksTextArea" class="form-label">
-                                                <strong>External Profile Links:</strong>
-                                                <small class="text-muted ms-2">Configure links to external Minecraft profile services</small>
-                                            </label>
-                                            <textarea class="form-control" id="linksTextArea" rows="3" placeholder="[capes.me](https://capes.me/{uuid}), [LABY](https://laby.net/@{uuid}), [Livz](https://livzmc.net/user/{uuid}), [25Karma](https://25karma.xyz/player/{uuid}), [Crafty](https://crafty.gg/players/{uuid})">${linksTextArea}</textarea>
-                                            <div class="form-text mb-3">Use Markdown format: [Label](URL) with {uuid} and {username} as placeholders</div>
-                                            <button style="min-width:6rem" class="btn btn-primary" id="linksTextBtn">Save</button>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="settings-section">
-                                <button class="btn btn-link settings-heading advanced-settings-toggle w-100 text-start p-0 mb-2 collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#advancedSettings" aria-expanded="false" aria-controls="advancedSettings">
-                                    <i class="fas fa-code me-2"></i>Advanced Settings
-                                    <i class="fas fa-chevron-down ms-auto advanced-settings-chevron"></i>
-                                </button>
-                                <div class="collapse" id="advancedSettings">
-                                    <div class="card">
-                                        <div class="card-body">
-                                            <div class="form-check form-switch mb-3">
-                                                <input class="form-check-input" type="checkbox" role="switch" id="disableAdBlock"${disableAdBlock ? " checked" : ""}>
-                                                <label class="form-check-label" for="disableAdBlock">
-                                                    <strong>Disable ad block</strong>
-                                                </label>
-                                                <div class="form-text">Allow NameMC advertisements to display. You may need to refresh the page for this setting to take effect.</div>
-                                            </div>
-                                            <div class="form-check form-switch mb-3">
-                                                <input class="form-check-input" type="checkbox" role="switch" id="createdAtNotFound"${createdAtNotFound ? " checked" : ""}>
-                                                <label class="form-check-label" for="createdAtNotFound">
-                                                    <strong>Show "Not Found" for missing Created At</strong>
-                                                </label>
-                                                <div class="form-text">Show "Not Found" instead of hiding the Created At section when no creation date is available.</div>
-                                            </div>
-                                            <label for="customCss" class="form-label"><strong>Custom CSS</strong></label>
-                                            <textarea class="form-control font-monospace" id="customCss" rows="8" placeholder="/* Add CSS applied to every NameMC page */">${customCss.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</textarea>
-                                            <div class="form-text mb-3">Saved CSS is applied after the extension styles and updates across open tabs.</div>
-                                            <div class="d-flex gap-2">
-                                                <button class="btn btn-primary" id="saveCustomCss">Save CSS</button>
-                                                <button class="btn btn-outline-secondary" id="resetCustomCss">Clear</button>
-                                                <span class="text-muted small align-self-center" id="customCssStatus" aria-live="polite"></span>
-                                            </div>
-                                        </div>
-                                    </div>
+                                <div class="col-lg-4">
+                                    ${section("settings-capes", "fa-flag", "Capes", capesSection)}
+                                    ${section("settings-site", "fa-window-maximize", "Site", siteSection)}
+                                    ${section("settings-css", "fa-code", "Custom CSS", cssSection)}
                                 </div>
                             </div>
                         </div>
@@ -660,16 +603,15 @@ observer.observe(window.top.document.documentElement, {
             </div>
         `;
 
-        const createSettingsToggle = (name) => {
-            var settingEl = document.querySelector(`#${name}`);
+        const createSettingsToggle = (settingEl) => {
+            const name = settingEl.id;
             if (typeof superStorage[name] == "undefined") {
                 if (name.startsWith('hide')) superStorage[name] = true;
                 else superStorage[name] = false;
             }
-            settingEl.onclick = () => {
-                settingEl.classList.toggle('active');
-                superStorage[name] = settingEl.classList.contains('active');
-                globalThis[name] = settingEl.classList.contains('active');
+            settingEl.onchange = () => {
+                superStorage[name] = settingEl.checked;
+                globalThis[name] = settingEl.checked;
             }
         }
 
@@ -699,6 +641,11 @@ observer.observe(window.top.document.documentElement, {
                     // fallback covers a show/hide race where hidden.bs.modal is skipped.
                     setTimeout(releaseStaleModalLock, 500);
                 });
+
+                const sections = [...settingsModalEl.querySelectorAll("details")];
+                sections.forEach(el => el.addEventListener("toggle", () => {
+                    superStorage.setItem("closedSettings", sections.filter(el => !el.open).map(el => el.id).join(","));
+                }));
 
                 // firefox support
                 var customTheme = document.querySelector("#customTheme");
@@ -1142,7 +1089,7 @@ observer.observe(window.top.document.documentElement, {
                 });
 
                 // PROFILE SETTINGS
-                [...document.querySelectorAll("#settingsModal .btn-outline-primary")].forEach(a => createSettingsToggle(a.id));
+                [...document.querySelectorAll("#settingsModal [data-setting]")].forEach(createSettingsToggle);
 
                 var linksTextAreaEl = document.querySelector("#linksTextArea");
                 var linksTextBtn = document.querySelector("#linksTextBtn");
