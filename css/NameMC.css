@@ -369,9 +369,39 @@ html:has(#settingsModal.show) .modal-backdrop {
     }
 }
 
-#settingsModal .modal-body [class*=col-] {
+#settingsModal .settings-columns {
+    display: grid;
+    column-gap: 1.5rem;
+}
+
+#settingsModal .settings-columns > div {
     display: flex;
     flex-direction: column;
+    min-width: 0;
+}
+
+#settingsModal details {
+    margin-bottom: 1rem;
+}
+
+@media (min-width: 768px) {
+    #settingsModal .settings-columns {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    #settingsModal .settings-columns > :last-child {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (min-width: 992px) {
+    #settingsModal .settings-columns {
+        grid-template-columns: repeat(3, 1fr);
+    }
+
+    #settingsModal .settings-columns > :last-child {
+        grid-column: auto;
+    }
 }
 
 #settingsModal details[open]:has(textarea),

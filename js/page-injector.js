@@ -441,7 +441,7 @@ observer.observe(window.top.document.documentElement, {
         const closedSections = (superStorage.getItem("closedSettings") ?? "").split(",");
 
         const section = (id, icon, title, body) => `
-            <details class="card mb-3" id="${id}"${closedSections.includes(id) ? "" : " open"}>
+            <details class="card" id="${id}"${closedSections.includes(id) ? "" : " open"}>
                 <summary class="card-header d-flex align-items-center py-2">
                     <i class="fas fa-fw ${icon} me-2"></i>
                     <strong>${title}</strong>
@@ -581,17 +581,17 @@ observer.observe(window.top.document.documentElement, {
                             </button>
                         </div>
                         <div class="modal-body pb-0">
-                            <div class="row">
-                                <div class="col-md-6 col-lg-4">
+                            <div class="settings-columns">
+                                <div>
                                     ${section("settings-theme", "fa-palette", "Theme", themeSection)}
                                     ${section("settings-font", "fa-font", "Font", fontSection)}
                                     ${section("settings-links", "fa-link", "Profile Links", linksSection)}
                                 </div>
-                                <div class="col-md-6 col-lg-4">
+                                <div>
                                     ${section("settings-profile", "fa-user", "Profile", profileSection)}
                                     ${section("settings-viewer", "fa-cube", "Skin Viewer", viewerSection)}
                                 </div>
-                                <div class="col-lg-4">
+                                <div>
                                     ${section("settings-capes", "fa-flag", "Capes", capesSection)}
                                     ${section("settings-site", "fa-window-maximize", "Site", siteSection)}
                                     ${section("settings-css", "fa-code", "Custom CSS", cssSection)}
