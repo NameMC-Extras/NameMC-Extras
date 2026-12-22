@@ -2,9 +2,9 @@ const capeDB = {};
 
 class CapeTemplate {
   /**
-   * 
-   * @param {string} src 
-   * @param {string} name 
+   *
+   * @param {string} src
+   * @param {string} name
    * @param {string} description
    * @param {string} redirect
    */
@@ -191,6 +191,7 @@ window.addEventListener("superstorage-ready", async () => {
   var skinArt = superStorage.getItem("skinArt") == "true";
   var layer = true;
   var enableBedrockCapes = superStorage.getItem("bedrockCapes") === "true";
+  var enabledMccCapes = superStorage.getItem("mccCapes") === "true";
   var hideBadges2 = superStorage.getItem("hideBadges2") === "false";
   var hideCreatedAt = superStorage.getItem("hideCreatedAt") === "false";
   var createdAtNotFound = superStorage.getItem("createdAtNotFound") === "true";
@@ -278,8 +279,17 @@ window.addEventListener("superstorage-ready", async () => {
     image.onload = () => {
       const ctx = canvas.getContext("2d");
       ctx.imageSmoothingEnabled = false;
-      const scale = capeScale(image.height);
-      ctx.drawImage(image, scale, scale, 10 * scale, 16 * scale, 0, 0, canvas.width, canvas.height);
+
+      const scale = getCapeScale(image);
+      const drawFrame = (frame) => {
+        const y = frame * image.width / 2;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(image, scale, y + scale, 10 * scale, 16 * scale, 0, 0, canvas.width, canvas.height);
+      };
+
+      drawFrame(0);
+      const frames = countCapeFrames(image);
+      if (frames > 1) playCape(frames, drawFrame);
       attachCapeEvents(); // only attach once
     };
 
@@ -351,6 +361,49 @@ window.addEventListener("superstorage-ready", async () => {
     };
   };
 
+  const getCapeScale = ({ width, height }) => {
+    if (width / 22 === height / 17) return width / 22;
+    if (width / 46 === height / 22) return width / 46;
+    return width / 64;
+  };
+
+  const countCapeFrames = ({ width, height }) => Math.floor(height / (width / 2));
+
+  const playCape = (frames, drawFrame) => {
+    let frame = 0;
+    return setInterval(() => {
+      if (paused) return;
+      frame = (frame + 1) % frames;
+      drawFrame(frame);
+    }, 100);
+  };
+
+  const enableAnimatedCapes = (viewer) => {
+    const loadCape = viewer.loadCape.bind(viewer);
+    let timer;
+
+    viewer.loadCape = (source, options) => {
+      if (typeof source === "string") return loadCape(source, options);
+      clearInterval(timer);
+
+      const frames = source ? countCapeFrames(source) : 0;
+      if (frames < 2) return loadCape(source, options);
+
+      const canvas = document.createElement("canvas");
+      canvas.width = source.width;
+      canvas.height = source.width / 2;
+      canvas.getContext("2d").drawImage(source, 0, 0);
+      loadCape(canvas, options);
+
+      timer = playCape(frames, (frame) => {
+        const ctx = viewer.capeCanvas.getContext("2d");
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(source, 0, -frame * canvas.height);
+        viewer.capeTexture.needsUpdate = true;
+      });
+    };
+  };
+
   const connectNativeElytraButton = (viewer, initialCape) => {
     let elytraOn = false;
     let elytraBtn = null;
@@ -409,7 +462,7 @@ window.addEventListener("superstorage-ready", async () => {
         elytraBtn.title = elytraOn ? "No Elytra" : "Elytra";
 
         if (viewer.capeTexture) {
-          viewer.loadCape(viewer.capeCanvas.toDataURL());
+          viewer.playerObject.backEquipment = elytraOn ? "elytra" : "cape";
         }
       }, true);
     });
@@ -544,10 +597,20 @@ window.addEventListener("superstorage-ready", async () => {
     });
   }
 
-  waitForSelector('#uuid-select', (uuid_select) => {
+  waitForSelector('#uuid-select', async (uuid_select) => {
     var username = document.querySelector('.text-nowrap[translate=no]').innerText;
 
     var uuid = uuid_select.children[0].innerText;
+    const uuidNoDash = uuid.replaceAll('-', '')
+
+    // MinecraftCapes
+    let mccData
+    if(enabledMccCapes) {
+      try {
+        const res = await fetch(`https://api.minecraftcapes.net/profile/${uuidNoDash}`)
+        mccData = await res.json()
+      } catch {}
+    }
 
     // fix uuid select
     uuid_select.onclick = (e) => {
@@ -868,6 +931,22 @@ window.addEventListener("superstorage-ready", async () => {
         }).catch(() => { });
     }
 
+    // MinecraftCapes Mod Container
+    if (enabledMccCapes && mccData?.cape_url) {
+      const capeTemplates = [
+        new CapeTemplate(
+          mccData.cape_url,
+          mccData.animated_cape_url ? 'Animated Cape' : 'Static Cape',
+          "",
+          `https://minecraftcapes.net/user/${uuidNoDash}`,
+          ""
+        )];
+      const clickable = `<a href="https://minecraftcapes.net" target="_blank">MinecraftCapes Mod</a>`
+      createCapeCard(capeTemplates, clickable, () => {
+        bedrockBtn.style.display = 'none';
+      }, false);
+    }
+
     waitForSVSelector('[data-skin-tabs] .skin-grid .skin-2d.skin-button', () => {
       setTimeout(createStealBtn);
 
@@ -1000,6 +1079,7 @@ window.addEventListener("superstorage-ready", async () => {
         preserveDrawingBuffer: true
       });
 
+      enableAnimatedCapes(skinViewer);
       connectNativeElytraButton(
         skinViewer,
         Boolean(skinContainer.getAttribute('data-cape-hash'))
@@ -1054,9 +1134,19 @@ window.addEventListener("superstorage-ready", async () => {
         currentSkinId = skinHash;
         currentDataModel = model;
         skinViewer.loadSkin(window.namemc.images[skinHash].src, {
-          ears: hasEars,
+          ears: hasEars && !mccData?.ear_url,
           model: model
         })
+
+        // MinecraftCapes
+        if (mccData?.ear_url) {
+          hasEars = true
+          skinViewer.loadEars(mccData.ear_url)
+        }
+
+        if (mccData?.upsideDown) {
+          skinViewer.playerWrapper.rotation.z = Math.PI;
+        }
 
         // load cape
         if (capeHash !== '') {
@@ -1146,8 +1236,8 @@ window.addEventListener("superstorage-ready", async () => {
         <div class="row justify-content-end">
           <div class="col text-end">
             <form method="POST">
-              
-                
+
+
             </form>
           </div>
         </div>
