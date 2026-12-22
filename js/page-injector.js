@@ -455,7 +455,7 @@ observer.observe(window.top.document.documentElement, {
             <label class="settings-toggle form-switch">
                 <span>
                     ${label}
-                    <small class="text-muted d-block">${description}</small>
+                    ${description && `<small class="text-muted d-block">${description}</small>`}
                 </span>
                 <input class="form-check-input" type="checkbox" role="switch" id="${id}" ${attributes}${checked ? " checked" : ""}>
             </label>
@@ -483,28 +483,33 @@ observer.observe(window.top.document.documentElement, {
                     Custom
                 </button>
             </div>
-            <div class="custom-theme-section mt-3">
-                <div class="input-group mb-2">
-                    <label class="input-group-text" for="selectBase">Based on</label>
-                    <select class="form-select" id="selectBase">
-                        <option value="light">Light</option>
-                        <option value="dark" ${(customBase == "dark") ? "selected" : ""}>Dark</option>
-                    </select>
-                </div>
-                ${colorInput("custombgcolor", "Background", "#FFFFFF", customBg)}
-                ${colorInput("customtextcolor", "Text", "#000000", customText)}
-                ${colorInput("customlinkcolor", "Links", "#7ba7ce", customLink)}
-                ${colorInput("custombtncolor", "Buttons", "#236DAD", customBtn)}
-                <div class="btn-group btn-group-sm w-100 clean-control">
-                    <a class="btn bg-body-tertiary" title="Reset back to base colors" id="resetcustom" href="javascript:void(0)">
-                        <i class="fas fa-undo-alt"></i> Reset
-                    </a>
-                    <a class="btn bg-body-tertiary" title="Export custom theme" id="exportcustom" href="javascript:void(0)">
-                        <i class="fas fa-upload"></i> Export
-                    </a>
-                    <a class="btn bg-body-tertiary" title="Import custom theme" id="importcustom" href="javascript:void(0)">
-                        <i class="fas fa-download"></i> Import
-                    </a>
+            <div class="custom-theme-section dropdown mt-2">
+                <button type="button" class="btn btn-primary btn-sm w-100 dropdown-toggle" data-bs-toggle="dropdown" data-bs-auto-close="false" aria-expanded="false">
+                    <i class="fas fa-paint-brush"></i> Edit colors
+                </button>
+                <div class="dropdown-menu w-100 p-3">
+                    <div class="input-group mb-2">
+                        <label class="input-group-text" for="selectBase">Based on</label>
+                        <select class="form-select" id="selectBase">
+                            <option value="light">Light</option>
+                            <option value="dark" ${(customBase == "dark") ? "selected" : ""}>Dark</option>
+                        </select>
+                    </div>
+                    ${colorInput("custombgcolor", "Background", "#FFFFFF", customBg)}
+                    ${colorInput("customtextcolor", "Text", "#000000", customText)}
+                    ${colorInput("customlinkcolor", "Links", "#7ba7ce", customLink)}
+                    ${colorInput("custombtncolor", "Buttons", "#236DAD", customBtn)}
+                    <div class="btn-group btn-group-sm w-100 clean-control">
+                        <a class="btn bg-body-tertiary" title="Reset back to base colors" id="resetcustom" href="javascript:void(0)">
+                            <i class="fas fa-undo-alt"></i> Reset
+                        </a>
+                        <a class="btn bg-body-tertiary" title="Export custom theme" id="exportcustom" href="javascript:void(0)">
+                            <i class="fas fa-upload"></i> Export
+                        </a>
+                        <a class="btn bg-body-tertiary" title="Import custom theme" id="importcustom" href="javascript:void(0)">
+                            <i class="fas fa-download"></i> Import
+                        </a>
+                    </div>
                 </div>
             </div>
         `;
@@ -528,36 +533,36 @@ observer.observe(window.top.document.documentElement, {
         ].join("");
 
         const profileSection = [
-            toggle("hideCreatedAt", "Creation date", "When the account was created", !hideCreatedAt),
+            toggle("hideCreatedAt", "Creation date", "", !hideCreatedAt),
             toggle("createdAtNotFound", "Missing creation date", "Show \"Not Found\" instead of hiding the row", createdAtNotFound, ""),
             toggle("hideBadges2", "Badges", "NameMC Extras badges", !hideBadges2),
-            toggle("hideFollowing", "Follows", "Following and followers", !hideFollowing),
-            toggle("hideServers", "Favorite servers", "Servers liked by the player", !hideServers),
+            toggle("hideFollowing", "Follows", "", !hideFollowing),
+            toggle("hideServers", "Favorite servers", "", !hideServers),
             toggle("hideHeadCmd2", "Head command", "Command to get the player's head", !hideHeadCmd2),
             toggle("hideDegreesOfSep2", "Degrees of separation", "Link between you and the player", !hideDegreesOfSep2),
-            toggle("hideLocatorBar", "Locator bar color", "The player's color on the locator bar", !hideLocatorBar)
+            toggle("hideLocatorBar", "Locator bar color", "", !hideLocatorBar)
         ].join("");
 
         const capesSection = [
-            toggle("hideOptifine", "OptiFine", "Capes from OptiFine", !hideOptifine),
-            toggle("bedrockCapes", "Bedrock", "Capes from Bedrock Edition", bedrockCapes),
-            toggle("mccCapes", "MinecraftCapes", "Capes from the MinecraftCapes mod", mccCapes)
+            toggle("hideOptifine", "OptiFine", "", !hideOptifine),
+            toggle("bedrockCapes", "Bedrock", "Only on verified Bedrock Viewer profiles", bedrockCapes),
+            toggle("mccCapes", "MinecraftCapes", "", mccCapes)
         ].join("");
 
         const siteSection = [
             toggle("pinned", "Pinned users", "Pin profiles and list them on their own page", pinned),
-            toggle("hideSkinTester", "Skin & cape tester", "Try skins and capes together", !hideSkinTester),
+            toggle("hideSkinTester", "Skin & cape tester", "", !hideSkinTester),
             toggle("disableAdBlock", "NameMC ads", "Refresh the page to apply", disableAdBlock, "")
         ].join("");
 
         const linksSection = `
-            <textarea class="form-control" id="linksTextArea" rows="6" aria-label="Profile links" placeholder="[capes.me](https://capes.me/{uuid}), [LABY](https://laby.net/@{uuid}), [Livz](https://livzmc.net/user/{uuid}), [25Karma](https://25karma.xyz/player/{uuid}), [Crafty](https://crafty.gg/players/{uuid})">${linksTextArea}</textarea>
+            <textarea class="form-control" id="linksTextArea" rows="4" aria-label="Profile links" placeholder="[capes.me](https://capes.me/{uuid}), [LABY](https://laby.net/@{uuid}), [Livz](https://livzmc.net/user/{uuid}), [25Karma](https://25karma.xyz/player/{uuid}), [Crafty](https://crafty.gg/players/{uuid})">${linksTextArea}</textarea>
             <div class="form-text mb-2">Format: [Label](URL), with {uuid} and {username} as placeholders</div>
             <button class="btn btn-primary btn-sm" id="linksTextBtn">Save</button>
         `;
 
         const cssSection = `
-            <textarea class="form-control font-monospace" id="customCss" rows="5" aria-label="Custom CSS" placeholder="/* Add CSS applied to every NameMC page */">${customCss.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</textarea>
+            <textarea class="form-control font-monospace" id="customCss" rows="4" aria-label="Custom CSS" placeholder="/* Add CSS applied to every NameMC page */">${customCss.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</textarea>
             <div class="d-flex gap-2 mt-2">
                 <button class="btn btn-primary btn-sm" id="saveCustomCss">Save</button>
                 <button class="btn btn-outline-secondary btn-sm" id="resetCustomCss">Clear</button>

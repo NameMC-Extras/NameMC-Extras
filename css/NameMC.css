@@ -429,6 +429,15 @@ html:has(#settingsModal.show) .modal-backdrop {
     border-color: rgb(var(--ne-btn-rgb));
 }
 
+#settingsModal .card:has(.dropdown-menu.show) {
+    overflow: visible;
+}
+
+#settingsModal .custom-theme-section .dropdown-menu {
+    border: 2px solid rgb(var(--ne-btn-rgb));
+    box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.6);
+}
+
 html:not(.customTheme) .custom-theme-section {
     display: none;
 }
