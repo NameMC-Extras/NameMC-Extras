@@ -132,7 +132,7 @@ class CapeUsageGraph {
     this.maxFutureMs = 2 * 365 * 24 * 60 * 60 * 1000;
     
     this.resizeCanvas();
-    window.addEventListener('resize', () => this.resizeCanvas());
+    new ResizeObserver(() => this.resizeCanvas()).observe(this.canvas.parentElement);
     
     if (!this.options.simplified) {
       this.addEventListeners();
@@ -2612,10 +2612,6 @@ function initializeGraph(capeId) {
     const modal = document.getElementById('graph-modal');
     if (modal) {
       bootstrap.Modal.getOrCreateInstance(modal).show();
-    
-      if (window.modalCapeGraph) {
-        window.modalCapeGraph.resizeCanvas();
-      }
     }
   }
   

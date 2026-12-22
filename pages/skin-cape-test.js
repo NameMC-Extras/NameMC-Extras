@@ -1,13 +1,5 @@
 (async () => {
-    // only use for getting animate cookie
-    function getCookie(name) {
-        const match = document.cookie.match(
-            new RegExp('(?:^|; )' + name.replace(/([.$?*|{}()[\]\\/+^])/g, '\\$1') + '=([^;]*)')
-        );
-        return match ? decodeURIComponent(match[1]) : undefined;
-    }
-
-    var paused = getCookie("animate") === "false";
+    var paused = localStorage.getItem("animate") === "false";
     var layer = true;
     var currentCape = null;
     var currentOptifineMode = "steal";
@@ -86,7 +78,7 @@
         btn.onclick = () => {
             paused = !paused;
             icon.className = paused ? "fas fa-play" : "fas fa-pause";
-            setCookie("animate", !paused);
+            localStorage.setItem("animate", !paused);
             skinViewer.animation.paused = paused;
         };
     };
@@ -132,6 +124,10 @@
         officialCapesCategoryOrder = tempOrder;
         return officialCapes;
     };
+
+    waitForFunc("animateSkin", () => {
+        window.animateSkin = () => { }
+    });
 
     waitForSelector('main', (main) => {
         // get url params for applying skin/cape

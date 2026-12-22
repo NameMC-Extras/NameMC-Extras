@@ -1,13 +1,5 @@
 console.log("Creating official cape page...");
 
-// only use for getting animate cookie
-function getCookie(name) {
-  const match = document.cookie.match(
-    new RegExp('(?:^|; )' + name.replace(/([.$?*|{}()[\]\\/+^])/g, '\\$1') + '=([^;]*)')
-  );
-  return match ? decodeURIComponent(match[1]) : undefined;
-}
-
 const waitForSelector = (
   selector,
   callback,
@@ -107,7 +99,7 @@ window.addEventListener("superstorage-ready", async () => {
    * UNIVERSAL VARIABLES
    */
 
-  var paused = (getCookie("animate") === "false");
+  var paused = (localStorage.getItem("animate") === "false");
   var hideElytra = (superStorage.getItem("hideElytra") ?? "true") === "false";
   var hideSkinStealer = superStorage.getItem("hideSkinStealer") === "false";
 
@@ -134,7 +126,7 @@ window.addEventListener("superstorage-ready", async () => {
           pauseIcon.classList.remove('fa-play');
           pauseIcon.classList.add('fa-pause');
         }
-        setCookie("animate", !paused);
+        localStorage.setItem("animate", !paused);
         skinViewer.animation.paused = paused;
       }
     })
@@ -230,6 +222,10 @@ window.addEventListener("superstorage-ready", async () => {
   // fix bug
   waitForFunc("updateSkin", () => {
     window.updateSkin = () => { }
+  });
+
+  waitForFunc("animateSkin", () => {
+    window.animateSkin = () => { }
   });
 
   // wait for supabase before creating official description card

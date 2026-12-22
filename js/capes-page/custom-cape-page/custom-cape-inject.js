@@ -1,13 +1,5 @@
 console.log("Creating custom cape page...");
 
-// only use for getting animate cookie
-function getCookie(name) {
-  const match = document.cookie.match(
-    new RegExp('(?:^|; )' + name.replace(/([.$?*|{}()[\]\\/+^])/g, '\\$1') + '=([^;]*)')
-  );
-  return match ? decodeURIComponent(match[1]) : undefined;
-}
-
 const waitForSelector = (
   selector,
   callback,
@@ -104,8 +96,12 @@ window.addEventListener("superstorage-ready", async () => {
 
   const categoryId = location.pathname.split("/")[2];
   const capeId = location.pathname.split("/")[3];
-  var paused = (getCookie("animate") === "false");
+  var paused = (localStorage.getItem("animate") === "false");
   var hideSkinStealer = superStorage.getItem("hideSkinStealer") === "false";
+
+  waitForFunc("animateSkin", () => {
+    window.animateSkin = () => { }
+  });
 
 
   const fixPauseBtn = () => {
@@ -130,7 +126,7 @@ window.addEventListener("superstorage-ready", async () => {
           pauseIcon.classList.remove('fa-play');
           pauseIcon.classList.add('fa-pause');
         }
-        setCookie("animate", !paused);
+        localStorage.setItem("animate", !paused);
         skinViewer.animation.paused = paused;
       }
     })
