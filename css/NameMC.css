@@ -354,7 +354,7 @@ html:has(#settingsModal.show) .modal-backdrop {
 #settingsModal .modal-dialog {
     width: auto !important;
     max-width: 1400px;
-    height: calc(100% - 2rem);
+    max-height: calc(100% - 2rem);
     margin: 1rem !important;
 }
 
@@ -364,8 +364,30 @@ html:has(#settingsModal.show) .modal-backdrop {
     }
 }
 
-#settingsModal .modal-content {
-    height: 100%;
+#settingsModal .modal-body [class*=col-] {
+    display: flex;
+    flex-direction: column;
+}
+
+#settingsModal details[open]:has(textarea),
+#settingsModal .card-body:has(> textarea) {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+}
+
+#settingsModal details[open]:has(textarea)::details-content {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+}
+
+#settingsModal .card-body > textarea {
+    flex-grow: 1;
+}
+
+#settingsModal .card-body > .btn {
+    align-self: flex-start;
 }
 
 #settingsModal summary {

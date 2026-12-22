@@ -438,7 +438,7 @@ observer.observe(window.top.document.documentElement, {
     if (hideLocatorBar) root.style.setProperty("--locatorbar", hideLocatorBar ? 'none' : 'flex');
 
     const createSettingsButton = () => {
-        const closedSections = (superStorage.getItem("closedSettings") ?? "settings-css").split(",");
+        const closedSections = (superStorage.getItem("closedSettings") ?? "").split(",");
 
         const section = (id, icon, title, body) => `
             <details class="card mb-3" id="${id}"${closedSections.includes(id) ? "" : " open"}>
@@ -557,7 +557,7 @@ observer.observe(window.top.document.documentElement, {
         `;
 
         const cssSection = `
-            <textarea class="form-control font-monospace" id="customCss" rows="8" aria-label="Custom CSS" placeholder="/* Add CSS applied to every NameMC page */">${customCss.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</textarea>
+            <textarea class="form-control font-monospace" id="customCss" rows="5" aria-label="Custom CSS" placeholder="/* Add CSS applied to every NameMC page */">${customCss.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</textarea>
             <div class="d-flex gap-2 mt-2">
                 <button class="btn btn-primary btn-sm" id="saveCustomCss">Save</button>
                 <button class="btn btn-outline-secondary btn-sm" id="resetCustomCss">Clear</button>
@@ -580,6 +580,7 @@ observer.observe(window.top.document.documentElement, {
                                 <div class="col-md-6 col-lg-4">
                                     ${section("settings-theme", "fa-palette", "Theme", themeSection)}
                                     ${section("settings-font", "fa-font", "Font", fontSection)}
+                                    ${section("settings-links", "fa-link", "Profile Links", linksSection)}
                                 </div>
                                 <div class="col-md-6 col-lg-4">
                                     ${section("settings-profile", "fa-user", "Profile", profileSection)}
@@ -588,7 +589,6 @@ observer.observe(window.top.document.documentElement, {
                                 <div class="col-lg-4">
                                     ${section("settings-capes", "fa-flag", "Capes", capesSection)}
                                     ${section("settings-site", "fa-window-maximize", "Site", siteSection)}
-                                    ${section("settings-links", "fa-link", "Profile Links", linksSection)}
                                     ${section("settings-css", "fa-code", "Custom CSS", cssSection)}
                                 </div>
                             </div>
