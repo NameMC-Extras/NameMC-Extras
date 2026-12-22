@@ -892,6 +892,8 @@ window.addEventListener("superstorage-ready", async () => {
       fetch(`https://bedrockviewer.com/api/v1/users/java/${uuid}`)
         .then(res => res.json())
         .then(data => {
+          if (!data.verified) return;
+
           data.capes.sort((a, b) => b.user_count - a.user_count);
 
           waitForSupabase(({ java_capes = [], bedrock_capes = [] }) => {
