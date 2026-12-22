@@ -67,7 +67,7 @@ body main {
     margin: 0 !important;
 }
 
-[data-bs-theme=light] .settings-section button {
+[data-bs-theme=light] #settingsModal button {
     --bs-tertiary-bg: var(--bs-body-bg) !important;
 }
 
@@ -326,20 +326,6 @@ select * {
     display: var(--bedrock-only);
 }
 
-.toggle-group>button {
-    border-top-left-radius: var(--bs-btn-border-radius) !important;
-    border-top-right-radius: var(--bs-btn-border-radius) !important;
-    border-bottom-left-radius: var(--bs-btn-border-radius) !important;
-    border-bottom-right-radius: var(--bs-btn-border-radius) !important;
-    border: 0 !important;
-    width: 20%
-}
-
-.toggle-group>button:not(.active) {
-    background: var(--bs-tertiary-bg);
-    color: var(--bs-body-color);
-}
-
 .btn:has(i):not(.dropdown-item) {
     display: inline-flex;
     flex-direction: row;
@@ -350,19 +336,12 @@ select * {
     white-space: nowrap;
 }
 
-.toggle-group {
-    border-radius: 0.5rem !important;
-    border-color: var(--bs-border-color);
-    padding: 4px;
-    gap: 4px;
-}
-
 .modal-dialog {
     margin: 2% auto !important;
     width: 90% !important;
 }
 
-/* ---- Settings modal polish (subtle; keeps the existing look) ---- */
+/* ---- Settings modal ---- */
 #settingsModal {
     z-index: 2147483646;
     overflow: hidden !important;
@@ -372,56 +351,82 @@ html:has(#settingsModal.show) .modal-backdrop {
     z-index: 2147483645;
 }
 
+#settingsModal .modal-dialog {
+    width: auto !important;
+    max-width: 1400px;
+    height: calc(100% - 2rem);
+    margin: 1rem !important;
+}
+
+@media (min-width: 1432px) {
+    #settingsModal .modal-dialog {
+        margin: 1rem auto !important;
+    }
+}
+
 #settingsModal .modal-content {
-    border-radius: 0.85rem;
+    height: 100%;
 }
 
-#settingsModal .modal-header {
-    border-bottom-color: var(--bs-border-color);
+#settingsModal summary {
+    cursor: pointer;
+    list-style: none;
 }
 
-/* Section headings: accent the icon, tidy spacing */
-#settingsModal .settings-heading {
-    display: flex;
-    align-items: center;
-    margin-bottom: 0.6rem;
-    font-weight: 600;
+#settingsModal details:not([open]) > summary {
+    border-bottom: 0;
 }
 
-#settingsModal .settings-heading i {
-    color: rgba(var(--ne-btn-rgb, var(--bs-primary-rgb)), 1);
-}
-
-#settingsModal .advanced-settings-toggle {
-    color: var(--bs-body-color) !important;
-    text-decoration: none;
-}
-
-#settingsModal .advanced-settings-chevron {
+#settingsModal summary .fa-chevron-down {
     transition: transform 0.2s ease;
 }
 
-#settingsModal .advanced-settings-toggle:not(.collapsed) .advanced-settings-chevron {
+#settingsModal details[open] .fa-chevron-down {
     transform: rotate(180deg);
 }
 
+#settingsModal .settings-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.4rem 0;
+    cursor: pointer;
+}
+
+#settingsModal .settings-toggle .form-check-input {
+    flex-shrink: 0;
+    width: 2.5rem;
+    height: 1.25rem;
+    margin: 0;
+    cursor: pointer;
+}
+
+.customTheme .form-check-input:checked {
+    background-color: rgb(var(--ne-btn-rgb));
+    border-color: rgb(var(--ne-btn-rgb));
+}
+
+html:not(.customTheme) .custom-theme-section {
+    display: none;
+}
+
+[data-bs-theme=light]:not(.customTheme) #lightTheme,
+[data-bs-theme=dark]:not(.customTheme) #darkTheme,
+.customTheme #customTheme {
+    z-index: 1;
+    box-shadow: 0 0 0 2px rgb(var(--ne-btn-rgb, var(--bs-primary-rgb)));
+}
+
 #settingsModal #customCss {
-    min-height: 10rem;
     resize: vertical;
     tab-size: 4;
 }
 
-#settingsModal .settings-section > .card {
-    border-radius: 0.65rem;
-}
-
-/* Line up the label column of the theme/font rows so the inputs align */
 #settingsModal .input-group-text {
-    min-width: 6.5rem;
+    min-width: 7rem;
 }
 
-/* Smooth the toggle + control interactions */
-#settingsModal .toggle-group > button,
 #settingsModal .clean-control > .btn {
     transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
