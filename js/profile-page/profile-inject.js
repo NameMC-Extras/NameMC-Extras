@@ -7,13 +7,16 @@ class CapeTemplate {
    * @param {string} name
    * @param {string} description
    * @param {string} redirect
+   * @param {boolean} onJava
+   * @param {boolean} missing
    */
-  constructor(src, name, description = null, redirect = null, java_equivalent = null) {
+  constructor(src, name, description = null, redirect = null, onJava = false, missing = false) {
     this.src = src;
     this.name = name;
     this.description = description;
     this.redirect = redirect;
-    this.java_equivalent = java_equivalent;
+    this.onJava = onJava;
+    this.missing = missing;
   }
 }
 
@@ -217,17 +220,12 @@ window.addEventListener("superstorage-ready", async () => {
     cardDiv.id = cardId;
     cardDiv.className = "card mb-3";
 
-    const bedrockIcon = bedrockOnly ? 'fa-eye' : 'fa-eye-slash';
-    const nameText = `${redirect ? `<a href="${redirect}" target="_blank" rel="nofollow noopener noreferrer">${firstWord}</a>` : firstWord} ${rest.join(" ")}${showAmount ? ` (${capes.length})` : ""}`;
+    const nameText = `${redirect ? `<a href="${redirect}" target="_blank" rel="nofollow noopener noreferrer">${firstWord}</a>` : firstWord} ${rest.join(" ")}${showAmount ? ` (${capes.filter(cape => !cape.missing).length})` : ""}`;
 
     cardDiv.innerHTML = `
     <div class="card-header py-1 nmce-tools-header">
       <strong>${nameText}</strong>
-      <div class="nmce-header-controls">
-        <a href="javascript:void(0)" class="color-inherit" title="Bedrock Only Capes" id="bedrockBtn">
-          <i class="fas fa-fw ${bedrockIcon}"></i>
-        </a>
-      </div>
+      <div class="nmce-header-controls"></div>
     </div>
     <div class="card-body text-center" style="padding: 3px; width: 324px; margin: auto;"></div>
   `;
@@ -235,7 +233,7 @@ window.addEventListener("superstorage-ready", async () => {
     const cardBody = cardDiv.querySelector(".card-body");
 
     capes.forEach(cape => {
-      createCape(cape.src, cardBody, cape.name, cape.description, cape.redirect ?? cape, cape.java_equivalent);
+      createCape(cape.src, cardBody, cape.name, cape.description, cape.redirect ?? cape, cape.onJava, cape.missing);
     });
 
     const colDiv = document.querySelector(".col-md-auto.order-md-1");
@@ -254,11 +252,13 @@ window.addEventListener("superstorage-ready", async () => {
    * @param {string} name
    * @param {string} description
    * @param {string} redirect
-   * @param {string} java_equivalent
+   * @param {boolean} onJava
+   * @param {boolean} missing
    */
-  function createCape(src, parent, name = "", description = "", redirect = "", java_equivalent = "") {
+  function createCape(src, parent, name = "", description = "", redirect = "", onJava = false, missing = false) {
     const canvas = document.createElement("canvas");
     canvas.className = "cape-2d align-top skin-button";
+    if (missing) canvas.classList.add("cape-missing");
     const hash = `custom-${name.replace(/\s+/g, "-").toLowerCase()}`;
     canvas.dataset.capeHash = hash;
     capeDB[hash] = src;
@@ -287,7 +287,7 @@ window.addEventListener("superstorage-ready", async () => {
 
     const link = document.createElement("a");
     link.href = redirect || src;
-    if (java_equivalent) link.dataset.java_equivalent = java_equivalent;
+    if (onJava) link.dataset.onJava = "";
     link.dataset.toggle = "tooltip";
     link.dataset.html = "true";
     if (name) link.title = name;
@@ -893,33 +893,42 @@ window.addEventListener("superstorage-ready", async () => {
         .then(res => res.json())
         .then(data => {
           data.capes.sort((a, b) => b.user_count - a.user_count);
-          const capeTemplates = [];
-          for (let i = 0; i < data.capes.length; i++) {
-            const curCape = data.capes[i];
-            capeTemplates.push(new CapeTemplate("data:image/png;base64," + curCape.image_data, curCape.name, curCape.description, "/cape/bedrock/" + curCape.id, curCape.java_equivalent));
-          }
-          const cardHeader = document.querySelector(".card:has(.cape-2d) .card-header");
-          if (cardHeader) cardHeader.innerHTML = "Java " + cardHeader.innerText;
-          createCapeCard(capeTemplates, "Bedrock Capes", (() => {
-            let hasBedrockOnly = document.querySelector("a[href*='/bedrock/']:not([data-java_equivalent])");
-            if (bedrockOnly && !hasBedrockOnly) {
-              document.documentElement.style.setProperty("--bedrock-only", "contents");
-              bedrockBtn.style.display = 'none';
-            }
-            bedrockBtn.onclick = () => {
-              if (bedrockOnly) {
+
+          waitForSupabase(({ java_capes = [], bedrock_capes = [] }) => {
+            const javaHashes = [...document.querySelectorAll(".cape-2d[data-cape]")].map(el => el.dataset.cape);
+            const javaCapes = java_capes.filter(cape => javaHashes.includes(cape.namemc_cape_hash)).map(cape => cape.bedrock_equivalent);
+            const bedrockIds = data.capes.map(cape => cape.id);
+            const missingCapes = bedrock_capes.filter(cape => javaCapes.includes(cape.id) && !bedrockIds.includes(cape.id));
+
+            const createTemplate = (cape, name, missing) => new CapeTemplate("data:image/png;base64," + cape.image_data, name, cape.description, "/cape/bedrock/" + cape.id, javaCapes.includes(cape.id), missing);
+            const capeTemplates = [
+              ...data.capes.map(cape => createTemplate(cape, cape.name, false)),
+              ...missingCapes.map(cape => createTemplate(cape, `${cape.name} (Java only)`, true))
+            ];
+
+            const cardHeader = document.querySelector(".card:has(.cape-2d[data-cape]) .card-header");
+            if (cardHeader) cardHeader.innerHTML = "Java " + cardHeader.innerText;
+
+            createCapeCard(capeTemplates, "Bedrock Capes", (card) => {
+              if (!card.querySelector("a[href*='/bedrock/']:not([data-on-java])")) {
                 document.documentElement.style.setProperty("--bedrock-only", "contents");
-                bedrockBtn.innerHTML = '<i class="fas fa-fw fa-eye-slash"></i>';
-                bedrockOnly = false;
-                superStorage.setItem('bedrockOnly', 'false');
-              } else {
-                document.documentElement.style.setProperty("--bedrock-only", "none");
-                bedrockBtn.innerHTML = '<i class="fas fa-fw fa-eye"></i>';
-                bedrockOnly = true;
-                superStorage.setItem('bedrockOnly', 'true');
+                return;
               }
-            }
-          }), true);
+
+              const bedrockBtn = document.createElement("a");
+              bedrockBtn.href = "javascript:void(0)";
+              bedrockBtn.className = "color-inherit";
+              bedrockBtn.title = "Bedrock Only Capes";
+              bedrockBtn.innerHTML = `<i class="fas fa-fw ${bedrockOnly ? "fa-eye" : "fa-eye-slash"}"></i>`;
+              bedrockBtn.onclick = () => {
+                bedrockOnly = !bedrockOnly;
+                superStorage.setItem("bedrockOnly", String(bedrockOnly));
+                document.documentElement.style.setProperty("--bedrock-only", bedrockOnly ? "none" : "contents");
+                bedrockBtn.firstChild.className = `fas fa-fw ${bedrockOnly ? "fa-eye" : "fa-eye-slash"}`;
+              };
+              card.querySelector(".nmce-header-controls").append(bedrockBtn);
+            }, true);
+          });
         }).catch(() => { });
     }
 
@@ -930,13 +939,10 @@ window.addEventListener("superstorage-ready", async () => {
           mccData.cape_url,
           mccData.animated_cape_url ? 'Animated Cape' : 'Static Cape',
           "",
-          `https://minecraftcapes.net/user/${uuidNoDash}`,
-          ""
+          `https://minecraftcapes.net/user/${uuidNoDash}`
         )];
       const clickable = `<a href="https://minecraftcapes.net" target="_blank">MinecraftCapes Mod</a>`
-      createCapeCard(capeTemplates, clickable, () => {
-        bedrockBtn.style.display = 'none';
-      }, false);
+      createCapeCard(capeTemplates, clickable);
     }
 
     waitForSVSelector('[data-skin-tabs] .skin-grid .skin-2d.skin-button', () => {

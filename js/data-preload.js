@@ -21,7 +21,7 @@
     const expires = Number(superStorage.getItem("supabase_expires"));
     if (
       supabase_data &&
-      Object.keys(supabase_data).length === Object.keys(endPoints).length + 1 &&
+      Object.keys(supabase_data).length === Object.keys(endPoints).length + 2 &&
       expires > Date.now()
     ) return;
   } catch {}
@@ -31,10 +31,11 @@
   }
 
   async function fetchSupabase(endPoints) {
-    const keys = [...endPoints, "bedrock_capes"];
+    const keys = [...endPoints, "bedrock_capes", "java_capes"];
     const urls = [
       ...Object.values(endPoints).map(ep => `https://data.faav.top/${ep}.json`),
-      "https://bedrockviewer.com/api/v1/capes"
+      "https://bedrockviewer.com/api/v1/capes",
+      "https://bedrockviewer.com/api/v1/java_capes"
     ];
 
     // Fetch everything individually so one failure won't block others
@@ -56,7 +57,7 @@
   async function storeResults(results) {
     if (!results) return;
 
-    const keys = [...Object.keys(endPoints), "bedrock_capes"];
+    const keys = [...Object.keys(endPoints), "bedrock_capes", "java_capes"];
     const oldData = JSON.parse(superStorage.getItem("supabase_data") || "{}");
 
     keys.forEach((key, i) => {

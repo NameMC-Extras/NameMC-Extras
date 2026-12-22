@@ -58,6 +58,11 @@ body main {
     animation-delay: .4s;
 }
 
+.cape-missing {
+    filter: grayscale(1);
+    opacity: 0.5;
+}
+
 .skin-button.skinart {
     margin: 0 !important;
 }
@@ -322,7 +327,7 @@ select * {
     display: var(--locatorbar);
 }
 
-[data-java_equivalent] {
+[data-on-java] {
     display: var(--bedrock-only);
 }
 
