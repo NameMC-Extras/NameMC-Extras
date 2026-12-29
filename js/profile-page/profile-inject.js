@@ -166,6 +166,9 @@ const waitForSupabase = (callback) =>
 const waitForTooltip = (callback) =>
   waitFor(() => window.bootstrap?.Tooltip, callback);
 
+const getProfileUsername = () =>
+  document.querySelector('main h1[translate="no"]')?.textContent.trim();
+
 /** Misc actions */
 const downloadSkinArt = () => {
   const a = document.createElement("a");
@@ -477,7 +480,7 @@ window.addEventListener("superstorage-ready", async () => {
   const createStealBtn = () => {
     if (hideSkinStealer) return;
     waitForSelector("#play-pause-btn", btn => {
-      const username = document.querySelector('.text-nowrap[translate=no]')?.innerText;
+      const username = getProfileUsername();
       if (!username || document.querySelector("#steal-btn")) return;
 
       const stealBtn = document.createElement("button");
@@ -590,7 +593,8 @@ window.addEventListener("superstorage-ready", async () => {
   }
 
   waitForSelector('#uuid-select', async (uuid_select) => {
-    var username = document.querySelector('.text-nowrap[translate=no]').innerText;
+    var username = getProfileUsername();
+    if (!username) return;
 
     var uuid = uuid_select.children[0].innerText;
     const uuidNoDash = uuid.replaceAll('-', '')
@@ -674,20 +678,22 @@ window.addEventListener("superstorage-ready", async () => {
       return controls;
     };
 
-    watchSelector('a[href*="/my-profile/switch"]:not([class])', (editLink) => {
+    watchSelector('.card-header a[href*="/my-profile/switch"]', (editLink) => {
       // Avoid double-processing
       if (editLink.dataset.replaced) return;
       editLink.dataset.replaced = "true";
 
       // replace (edit) and Copy with icons
-      if (editLink.previousSibling) {
-        editLink.previousSibling.textContent = editLink.previousSibling.textContent.slice(0, -1);
+      if (editLink.previousSibling?.nodeType === Node.TEXT_NODE) {
+        editLink.previousSibling.textContent = editLink.previousSibling.textContent.replace(/\(\s*$/, '');
       }
-      if (editLink.nextSibling) {
-        editLink.nextSibling.textContent = editLink.nextSibling.textContent.slice(1);
+      if (editLink.nextSibling?.nodeType === Node.TEXT_NODE) {
+        editLink.nextSibling.textContent = editLink.nextSibling.textContent.replace(/^\s*\)/, '');
       }
 
-      editLink.innerHTML = '<i class="far fa-fw fa-edit"></i>';
+      const editIcon = document.createElement('i');
+      editIcon.className = 'far fa-fw fa-edit';
+      editLink.replaceChildren(editIcon);
       editLink.classList.add("color-inherit");
       editLink.title = "Edit";
 
@@ -722,7 +728,8 @@ window.addEventListener("superstorage-ready", async () => {
           // add emoji override (if applicable)
           let emojiOverride = supabase_data.user_emoji_overrides.filter(obj => obj.uuid === uuid)[0];
           if (emojiOverride) {
-            let usernameEl = document.querySelector("h1.text-nowrap");
+            let usernameEl = document.querySelector('main h1[translate="no"]');
+            if (!usernameEl) return;
             // if usernameEl has img child, remove it
             if (usernameEl.querySelector("img")) usernameEl.querySelector("img").remove();
             // add new img
@@ -1230,7 +1237,7 @@ window.addEventListener("superstorage-ready", async () => {
     if (pinned) {
       if (!document.querySelector('.text-end > [method=POST]')) {
         const username = document.querySelector('.align-items-end .col-auto')
-          || document.querySelector('.text-nowrap[translate=no]')?.closest('[class*="col"]');
+          || document.querySelector('main h1[translate="no"]')?.closest('.col-auto');
         if (username && username.parentElement && !document.getElementById('pin-user-btn')) {
           username.parentElement.insertAdjacentHTML('beforeend', `<div class="col">
         <div class="row justify-content-end">
