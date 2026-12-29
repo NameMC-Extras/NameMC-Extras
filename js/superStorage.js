@@ -8,9 +8,18 @@
     const readyPromise = new Promise(res => { readyResolve = res; });
 
     function injectPageScript(initialData) {
+        const needsDataset = /^\/(?:profile\/|capes?(?:\/|$)|extras(?:\/|$)|my-profile\/emoji(?:\/|$))/.test(location.pathname);
+        const pageData = {};
+
+        for (const key in initialData) {
+            if (!needsDataset && (key === "supabase_data" || key === "supabase_expires")) continue;
+            pageData[key] = initialData[key];
+        }
+
         const script = document.createElement("script");
         script.src = chrome.runtime.getURL("js/page-superStorage.js");
-        script.dataset.initial = JSON.stringify(initialData);
+        script.dataset.initial = JSON.stringify(pageData);
+        script.dataset.includeDataset = String(needsDataset);
         script.onload = () => script.remove();
         (document.head || document.documentElement).appendChild(script);
     }

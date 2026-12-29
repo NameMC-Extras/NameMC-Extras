@@ -3,6 +3,7 @@
 
   const script = document.currentScript;
   const initialData = JSON.parse(script?.dataset?.initial || "{}");
+  const includeDataset = script?.dataset?.includeDataset === "true";
 
   const cache = Object.create(null);
   const keys = [];
@@ -132,6 +133,8 @@
     } catch {
       return;
     }
+
+    if (!includeDataset && (key === "supabase_data" || key === "supabase_expires")) return;
 
     if (key === null) {
       keys.length = 0;

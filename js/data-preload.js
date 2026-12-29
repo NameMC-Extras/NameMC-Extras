@@ -16,18 +16,23 @@
     emojis_free: "emojis_free"
   };
 
-  try {
-    const supabase_data = JSON.parse(superStorage.getItem("supabase_data"));
-    const expires = Number(superStorage.getItem("supabase_expires"));
-    if (
-      supabase_data &&
-      Object.keys(supabase_data).length === Object.keys(endPoints).length + 2 &&
-      expires > Date.now()
-    ) return;
-  } catch {}
-
   function initBooleanKey(key) {
     if (!superStorage.getItem(key)) superStorage.setItem(key, "false");
+  }
+
+  initBooleanKey("skinArt");
+  initBooleanKey("customTheme");
+
+  function hasFreshData() {
+    try {
+      const data = JSON.parse(superStorage.getItem("supabase_data"));
+      const expires = Number(superStorage.getItem("supabase_expires"));
+      return !!data &&
+        Object.keys(data).length === Object.keys(endPoints).length + 2 &&
+        expires > Date.now();
+    } catch {
+      return false;
+    }
   }
 
   async function fetchSupabase(endPoints) {
@@ -43,6 +48,7 @@
       urls.map(async (url, i) => {
         try {
           const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
           return await res.json();
         } catch (err) {
           console.warn(`Failed to fetch ${keys[i]} from ${url}:`, err);
@@ -55,7 +61,7 @@
   }
 
   async function storeResults(results) {
-    if (!results) return;
+    if (!results?.some(result => result !== null)) return;
 
     const keys = [...Object.keys(endPoints), "bedrock_capes", "java_capes"];
     const oldData = JSON.parse(superStorage.getItem("supabase_data") || "{}");
@@ -73,8 +79,19 @@
     console.log("Supabase data updated (partial updates allowed).");
   }
 
-  fetchSupabase(Object.values(endPoints)).then(storeResults);
+  async function refreshData() {
+    // Another tab may have refreshed while this tab was waiting for the lock.
+    if (hasFreshData()) return;
+    await storeResults(await fetchSupabase(Object.values(endPoints)));
+  }
 
-  initBooleanKey("skinArt");
-  initBooleanKey("customTheme");
+  try {
+    if (navigator.locks?.request) {
+      await navigator.locks.request("namemc-extras-data-refresh", refreshData);
+    } else {
+      await refreshData();
+    }
+  } catch (error) {
+    console.warn("Failed to refresh NameMC Extras data:", error);
+  }
 })();

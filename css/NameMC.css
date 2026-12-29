@@ -63,6 +63,11 @@ body main {
     opacity: 0.5;
 }
 
+.skin-2d,
+.cape-2d {
+    image-rendering: pixelated;
+}
+
 .skin-button.skinart {
     margin: 0 !important;
 }

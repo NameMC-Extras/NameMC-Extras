@@ -1171,12 +1171,14 @@ observer.observe(window.top.document.documentElement, {
                 };
                 (document.head || root).appendChild(inject1);
 
-                var inject2 = document.createElement('script');
-                inject2.src = chrome.runtime.getURL('js/skinview3d.bundle.js');
-                inject2.onload = function () {
-                    this.remove();
-                };
-                (document.head || root).appendChild(inject2);
+                if (page === 'pinned' || page === 'skin-cape-test') {
+                    var inject2 = document.createElement('script');
+                    inject2.src = chrome.runtime.getURL('js/skinview3d.bundle.js');
+                    inject2.onload = function () {
+                        this.remove();
+                    };
+                    (document.head || root).appendChild(inject2);
+                }
 
                 if (page === 'pinned') {
                     var inject3 = document.createElement('script');
