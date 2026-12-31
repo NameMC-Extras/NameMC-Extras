@@ -511,6 +511,27 @@ html:not(.customTheme) .custom-theme-section {
     cursor: pointer;
 }
 
+.nmce-bulk-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    vertical-align: middle;
+}
+
+.customTheme .nmce-bulk-toggle {
+    color: rgba(var(--ne-link-rgb), 1) !important;
+}
+
+.customTheme .nmce-bulk-toggle:hover {
+    color: rgba(var(--ne-link-rgb), 0.75) !important;
+}
+
+.card-header .col-auto:has(> .nmce-bulk-toggle) {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
 .disabled {
     pointer-events: none;
     cursor: default;

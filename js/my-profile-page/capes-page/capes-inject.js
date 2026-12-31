@@ -1,75 +1,95 @@
-const waitForSelector = (
-    selector,
-    callback,
-    { root = document, timeout = 60000, once = true } = {}
-) => {
-    return new Promise((resolve, reject) => {
-        const existing = root.querySelector(selector);
-        if (existing) {
-            callback?.(existing);
-            return resolve(existing);
+(() => {
+    const initializeCapeControls = () => {
+        const capesEl = document.querySelector('.card.my-3:has(form input[name="task"][value="toggle-cape"])');
+        if (!capesEl || capesEl.querySelector('#hideAll')) return;
+
+        const capes = [...capesEl.querySelectorAll('form')].flatMap(form => {
+            const task = form.querySelector('input[name="task"]')?.value;
+            const hidden = form.querySelector('input[name="hidden"]')?.value;
+            const cape = form.querySelector('input[name="cape"]')?.value;
+            const submit = form.querySelector('button[type="submit"]');
+            if (task !== 'toggle-cape' || !cape || submit?.disabled) return [];
+
+            return [{
+                visible: hidden === 'true',
+                params: new URLSearchParams(new FormData(form))
+            }];
+        });
+        if (!capes.length) return;
+
+        const headerRow = capesEl.querySelector('.card-header .row');
+        if (!headerRow) return;
+        let headerControls = headerRow.querySelector(':scope > .col-auto');
+        if (!headerControls) {
+            headerControls = document.createElement('div');
+            headerControls.className = 'col-auto';
+            headerRow.append(headerControls);
         }
 
-        const timer = timeout && setTimeout(() => {
-            observer.disconnect();
-            resolve(null);
-        }, timeout);
+        const hasVisible = capes.some(cape => cape.visible);
+        const action = hasVisible ? 'Hide All' : 'Show All';
+        const hideAll = document.createElement('button');
+        hideAll.type = 'button';
+        hideAll.id = 'hideAll';
+        hideAll.className = 'link-button text-nowrap nmce-bulk-toggle';
+        hideAll.title = `${action} Capes`;
+        hideAll.setAttribute('aria-label', hideAll.title);
 
-        const observer = new MutationObserver(() => {
-            // Re-scan the full selector from the root on any DOM change. Checking only
-            // the added node misses ancestor / :has() / :nth-child selectors, which
-            // made injected UI intermittently fail to appear until a refresh.
-            const found = root.querySelector(selector);
-            if (!found) return;
-            if (once) observer.disconnect();
-            clearTimeout(timer);
-            callback?.(found);
-            resolve(found);
+        const icon = document.createElement('i');
+        icon.className = `fa-solid fa-toggle-${hasVisible ? 'on' : 'off'}`;
+        hideAll.append(icon, action);
+        headerControls.prepend(hideAll);
+
+        hideAll.onclick = async () => {
+            hideAll.disabled = true;
+            hideAll.classList.add('disabled');
+            document.documentElement.style.cursor = 'wait';
+            const requests = capes
+                .filter(({ visible }) => visible === hasVisible)
+                .map(({ params }) => params);
+
+            let next = 0;
+            const worker = async () => {
+                while (next < requests.length) {
+                    const params = requests[next++];
+                    const response = await fetch('/my-profile/capes', {
+                        method: 'POST',
+                        body: params.toString(),
+                        headers: {
+                            'Content-Type': 'application/x-www-form-urlencoded',
+                            'Cache-Control': 'no-cache'
+                        },
+                        cache: 'no-store'
+                    });
+                    if (!response.ok) throw new Error(`Cape visibility update failed (${response.status})`);
+                }
+            };
+
+            try {
+                await Promise.all(Array.from({ length: Math.min(4, requests.length) }, worker));
+                location.reload();
+            } catch (error) {
+                console.error(error);
+                hideAll.disabled = false;
+                hideAll.classList.remove('disabled');
+                document.documentElement.style.cursor = '';
+            }
+        };
+    };
+
+    let scheduled = false;
+    const scheduleInitialize = () => {
+        if (scheduled) return;
+        scheduled = true;
+        queueMicrotask(() => {
+            scheduled = false;
+            initializeCapeControls();
         });
+    };
 
-        observer.observe(root.documentElement || root, { childList: true, subtree: true });
+    initializeCapeControls();
+    new MutationObserver(scheduleInitialize).observe(document.documentElement, {
+        childList: true,
+        subtree: true
     });
-};
-
-waitForSelector('.card.my-3', (capesEl) => {
-    let capes = [...capesEl.querySelectorAll('[class*=fa-toggle-]')].map(a => a.classList.contains('fa-toggle-on'));
-    let capeValues = [...capesEl.querySelectorAll('[class*=fa-toggle-]')].map(a => a.parentElement.value);
-    let hasTrue = capes.some(a => a);
-    if (!capes.length) return;
-    capesEl.querySelector('.card-header').innerHTML = `<div class="row">
-            <div class="col">
-                <strong>Capes</strong>
-            </div>
-            <div class="col-auto">
-                <a class="px-1" id="hideAll"><i class="far fa-toggle-${hasTrue ? 'on' : 'off'}"></i></a>
-            </div>
-        </div>`;
-
-
-    document.querySelector('#hideAll').onclick = async () => {
-        document.querySelector('#hideAll').classList.add('disabled');
-        document.documentElement.style.cursor = 'wait';
-        const datas = capes
-            .map((a, i) => ({ value: a, cape: capeValues[i] }))
-            .filter(({ value }) => value === hasTrue)
-            .map(({ cape }) => {
-                const formData = new URLSearchParams();
-                formData.append("task", "toggle-cape");
-                formData.append("cape", cape);
-
-                return formData.toString();
-            });
-
-        await Promise.all(datas.map(formData => fetch(location.href, {
-            method: "POST",
-            body: formData,
-            headers: {
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'Cache-Control': 'no-cache'
-            },
-            cache: "no-store"
-        })));
-
-        location.reload();
-    }
-});
+})();

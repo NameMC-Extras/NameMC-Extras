@@ -32,45 +32,82 @@ const waitForSelector = (
 };
 
 waitForSelector('.card.mt-3', (historyEl) => {
-    let history = [...historyEl.querySelectorAll('[class*=fa-toggle-]')].map(a => a.classList.contains('fa-toggle-on'));
-    let hasTrue = history.some(a => a);
-    historyEl.insertAdjacentHTML('afterbegin', `<div class="card-header py-1">
-        <div class="row">
-            <div class="col">
-                <strong>Name History</strong>
-            </div>
-            ${history.length ? `<div class="col-auto">
-                <a class="px-1" id="hideAll"><i class="far fa-toggle-${hasTrue ? 'on' : 'off'}"></i></a>
-            </div>` : ''}
-        </div>
-    </div>`);
+    const history = [...historyEl.querySelectorAll('form')].flatMap(form => {
+        const task = form.querySelector('input[name="task"]')?.value;
+        const hidden = form.querySelector('input[name="hidden"]')?.value;
+        const submit = form.querySelector('button[name="name_index"]');
+        if (task !== 'toggle-name-visibility' || !submit?.value || submit.disabled) return [];
 
-    if (!history.length) return;
+        const params = new URLSearchParams(new FormData(form));
+        params.set('name_index', submit.value);
+        return [{ visible: hidden === 'true', params }];
+    });
+    const hasVisible = history.some(name => name.visible);
 
-    document.querySelector('#hideAll').onclick = async () => {
-        document.querySelector('#hideAll').classList.add('disabled');
-        document.documentElement.style.cursor = 'wait';
-        const datas = history
-            .map((a, i) => ({ value: a, index: i }))
-            .filter(({ value }) => value === hasTrue)
-            .map(({ index }) => {
-                const formData = new URLSearchParams();
-                formData.append("task", "toggle-name-visibility");
-                formData.append("name_index", history.length - index);
+    const header = document.createElement('div');
+    header.className = 'card-header py-1';
+    const row = document.createElement('div');
+    row.className = 'row align-items-center';
+    const title = document.createElement('div');
+    title.className = 'col';
+    const strong = document.createElement('strong');
+    strong.textContent = 'Name History';
+    title.append(strong);
+    row.append(title);
 
-                return formData.toString();
-            });
+    if (history.length) {
+        const controls = document.createElement('div');
+        controls.className = 'col-auto';
+        const hideAll = document.createElement('button');
+        hideAll.type = 'button';
+        hideAll.id = 'hideAll';
+        const action = hasVisible ? 'Hide All' : 'Show All';
+        hideAll.className = 'link-button text-nowrap nmce-bulk-toggle';
+        hideAll.title = `${action} Names`;
+        hideAll.setAttribute('aria-label', hideAll.title);
+        const icon = document.createElement('i');
+        icon.className = `fa-solid fa-toggle-${hasVisible ? 'on' : 'off'}`;
+        hideAll.append(icon, action);
+        controls.append(hideAll);
+        row.append(controls);
 
-        await Promise.all(datas.map(formData => fetch(location.href, {
-            method: "POST",
-            body: formData,
-            headers: {
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'Cache-Control': 'no-cache'
-            },
-            cache: "no-store"
-        })));
+        hideAll.onclick = async () => {
+            hideAll.disabled = true;
+            hideAll.classList.add('disabled');
+            document.documentElement.style.cursor = 'wait';
+            const requests = history
+                .filter(({ visible }) => visible === hasVisible)
+                .map(({ params }) => params);
 
-        location.reload();
+            let next = 0;
+            const worker = async () => {
+                while (next < requests.length) {
+                    const params = requests[next++];
+                    const response = await fetch(location.pathname, {
+                        method: 'POST',
+                        body: params.toString(),
+                        headers: {
+                            'Content-Type': 'application/x-www-form-urlencoded',
+                            'Cache-Control': 'no-cache'
+                        },
+                        cache: 'no-store'
+                    });
+                    if (!response.ok) throw new Error(`Name visibility update failed (${response.status})`);
+                }
+            };
+
+            try {
+                await Promise.all(Array.from({ length: Math.min(4, requests.length) }, worker));
+                location.reload();
+            } catch (error) {
+                console.error(error);
+                hideAll.disabled = false;
+                hideAll.classList.remove('disabled');
+                document.documentElement.style.cursor = '';
+            }
+        };
     }
+
+    header.append(row);
+    historyEl.prepend(header);
 });

@@ -290,33 +290,13 @@ observer.observe(window.top.document.documentElement, {
     var hideLocatorBar = superStorage.getItem("hideLocatorBar") === "false";
     var createdAtNotFound = superStorage.getItem("createdAtNotFound") === "true";
 
-    // Function to inject user-data-utils and check for pinned users
-    const checkPinnedUsers = () => {
-        return new Promise((resolve) => {
-            // Inject user-data-utils script
-            var inject = document.createElement('script');
-            inject.src = chrome.runtime.getURL('js/user-data-utils.js');
-            inject.onload = function () {
-                this.remove();
-
-                // Wait for UserDataUtils to be available
-                const waitForUserDataUtils = () => {
-                    if (window.UserDataUtils) {
-                        const userDataUtils = new UserDataUtils();
-                        const pinnedUsers = userDataUtils.getPinnedUsers();
-                        resolve(pinnedUsers.length > 0);
-                    } else {
-                        setTimeout(waitForUserDataUtils, 50);
-                    }
-                };
-                waitForUserDataUtils();
-            };
-            inject.onerror = function () {
-                this.remove();
-                resolve(false); // Default to false if script fails to load
-            };
-            (document.head || root).appendChild(inject);
-        });
+    const hasPinnedUsers = () => {
+        try {
+            const users = JSON.parse(superStorage.getItem('namemc_pinned_users') || '[]');
+            return Array.isArray(users) && users.length > 0;
+        } catch {
+            return false;
+        }
     };
 
     function hexToRgb(hex) {
@@ -1122,26 +1102,35 @@ observer.observe(window.top.document.documentElement, {
                 }
             });
 
-            waitForSelector('nav .nav-item [data-bs-theme-value]',
+            waitForSelector('nav .nav-item [data-bs-theme-value], .skin-editor-site [data-bs-theme-value]',
                 /**
                  * @param {HTMLElement} themeButton
                  */
                 (themeButton) => {
                     const navItem = themeButton.closest('.nav-item');
-                    if (!navItem || navItem.querySelector('[data-bs-target="#settingsModal"]')) return;
+                    const editorSite = themeButton.closest('.skin-editor-site');
+                    const container = navItem || editorSite;
+                    if (!container || container.querySelector('[data-bs-target="#settingsModal"]')) return;
 
                     const settingsButton = document.createElement('button');
                     settingsButton.type = 'button';
-                    settingsButton.className = 'nav-link pe-0';
+                    settingsButton.className = editorSite ? 'skin-editor-site-link' : 'nav-link pe-0';
                     settingsButton.dataset.bsToggle = 'modal';
                     settingsButton.dataset.bsTarget = '#settingsModal';
                     settingsButton.title = 'NameMC Extras Settings';
                     settingsButton.setAttribute('aria-label', 'NameMC Extras Settings');
 
                     const icon = document.createElement('i');
-                    icon.className = 'fas fa-cog';
+                    icon.className = editorSite ? 'fa-solid fa-gear' : 'fas fa-cog';
                     settingsButton.append(icon);
-                    navItem.replaceChildren(settingsButton);
+
+                    if (editorSite) {
+                        const themeButtons = [...editorSite.querySelectorAll(':scope > [data-bs-theme-value]')];
+                        editorSite.insertBefore(settingsButton, themeButtons[0]);
+                        themeButtons.forEach(button => button.remove());
+                    } else {
+                        navItem.replaceChildren(settingsButton);
+                    }
                 }
             )
         })
@@ -1305,8 +1294,7 @@ observer.observe(window.top.document.documentElement, {
         }
 
         if (pinned) {
-            const hasPinnedUsers = await checkPinnedUsers();
-            if (hasPinnedUsers) {
+            if (hasPinnedUsers()) {
                 if (location.pathname === "/search") {
                     waitForSelector(".mono", (search) => {
                         if (search.innerText?.trim()?.toLowerCase() === "tierlist") {
@@ -1355,12 +1343,24 @@ observer.observe(window.top.document.documentElement, {
             const resolveCurrentProfile = async () => {
                 if (currProfile) return currProfile;
 
+                const activeProfilePath = new URL(currURL).pathname.replace(/\/followers\/?$/, '');
+                const currentUuid = location.pathname.replace(/\/$/, '') === activeProfilePath.replace(/\/$/, '')
+                    ? document.querySelector('#uuid-select option')?.textContent
+                        ?.trim()
+                        .match(/[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}/i)?.[0]
+                    : null;
+                if (currentUuid) {
+                    const switchURL = new URL('/my-profile/switch', location.origin);
+                    switchURL.searchParams.set('profile', currentUuid);
+                    switchURL.searchParams.set('redirect', '/');
+                    currProfile = switchURL.href;
+                    return currProfile;
+                }
+
                 // NameMC no longer includes the active account in the switcher. Its
                 // followers URL still contains the exact profile slug, so load that
                 // profile and read the UUID NameMC already renders in #uuid-select.
-                const followersURL = new URL(currURL);
-                const profilePath = followersURL.pathname.replace(/\/followers\/?$/, '');
-                const profileResponse = await fetch(profilePath, {
+                const profileResponse = await fetch(activeProfilePath, {
                     credentials: 'same-origin',
                     cache: 'no-store'
                 });
@@ -1388,27 +1388,46 @@ observer.observe(window.top.document.documentElement, {
                 markAllRead.style.pointerEvents = busy ? 'none' : '';
             };
 
-            const modalHTML = `
-            <div class="modal fade" id="captchaModal" tabindex="-1" role="dialog" aria-labelledby="captchaModalLabel" aria-hidden="true">
-                <div class="modal-dialog modal-dialog-centered modal-lg" role="document" style="max-width:300px">
-                    <div class="modal-content">
-                        <div class="modal-body">
-                            <iframe src="${currURL}" id="captchaIf"></iframe>
+            const createCaptchaModal = () => {
+                let modal = document.querySelector('#captchaModal');
+                if (modal) return modal;
+
+                modal = document.createElement('div');
+                modal.className = 'modal fade';
+                modal.id = 'captchaModal';
+                modal.tabIndex = -1;
+                modal.setAttribute('role', 'dialog');
+                modal.setAttribute('aria-hidden', 'true');
+                modal.innerHTML = `
+                    <div class="modal-dialog modal-dialog-centered modal-lg" role="document" style="max-width:300px">
+                        <div class="modal-content">
+                            <div class="modal-body"><iframe id="captchaIf"></iframe></div>
+                            <button type="button" id="captchaModalClose" class="d-none" data-bs-dismiss="modal" aria-label="Close"></button>
                         </div>
-                        <button type="button" id="captchaModalClose" class="d-none" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
-                </div>
-            </div>`;
+                `;
+                root.append(modal);
+                return modal;
+            };
 
-            root.insertAdjacentHTML('beforeend', modalHTML);
-
-            const fetchAllProfiles = async () => {
+            const fetchAllProfiles = async (restoreProfilePromise) => {
                 setMarkAllReadBusy(true);
                 root.style.cursor = 'wait';
-                const restoreProfile = await resolveCurrentProfile();
+                if (!profiles.length) return;
+
+                const resolvedProfile = await restoreProfilePromise;
+                // A concurrent lookup can receive the same CAPTCHA response as the
+                // initial request. Retry once after the CAPTCHA has been completed.
+                const restoreProfile = resolvedProfile.error
+                    ? await resolveCurrentProfile()
+                    : resolvedProfile.profile;
+                const otherProfiles = profiles.filter(url => url !== restoreProfile);
+                if (!otherProfiles.length) return;
 
                 try {
-                    for (const url of profiles.filter(url => url !== restoreProfile)) {
+                    // These must remain sequential: each URL changes NameMC's
+                    // server-side active profile before loading its notifications.
+                    for (const url of otherProfiles) {
                         const response = await fetch(url, {
                             credentials: 'same-origin',
                             cache: 'no-store'
@@ -1426,9 +1445,9 @@ observer.observe(window.top.document.documentElement, {
                 }
             }
 
-            const finishMarking = async () => {
+            const finishMarking = async (restoreProfilePromise) => {
                 try {
-                    await fetchAllProfiles();
+                    await fetchAllProfiles(restoreProfilePromise);
                     location.reload();
                 } catch (error) {
                     console.error(error);
@@ -1440,6 +1459,12 @@ observer.observe(window.top.document.documentElement, {
             markAllRead.onclick = async () => {
                 if (markAllRead.dataset.busy === 'true') return;
                 setMarkAllReadBusy(true);
+                const restoreProfilePromise = profiles.length
+                    ? resolveCurrentProfile().then(
+                        profile => ({ profile }),
+                        error => ({ error })
+                    )
+                    : Promise.resolve({ profile: null });
                 let curr;
                 try {
                     curr = await fetch(currURL, { credentials: 'same-origin', cache: 'no-store' });
@@ -1449,19 +1474,22 @@ observer.observe(window.top.document.documentElement, {
                     return;
                 }
                 if (curr.status === 403) {
+                    const captchaModal = createCaptchaModal();
+                    const captchaFrame = captchaModal.querySelector('#captchaIf');
                     const captchaTrigger = document.createElement('button');
                     captchaTrigger.type = 'button';
                     captchaTrigger.className = 'd-none';
                     captchaTrigger.dataset.bsToggle = 'modal';
                     captchaTrigger.dataset.bsTarget = '#captchaModal';
                     root.append(captchaTrigger);
+                    captchaFrame.src = currURL;
                     captchaTrigger.click();
                     captchaTrigger.remove();
 
                     setTimeout(() => {
-                        document.querySelector('#captchaIf').contentWindow.addEventListener('visibilitychange', async () => {
-                            document.querySelector('#captchaModalClose').click();
-                            await finishMarking();
+                        captchaFrame.contentWindow.addEventListener('visibilitychange', async () => {
+                            captchaModal.querySelector('#captchaModalClose').click();
+                            await finishMarking(restoreProfilePromise);
                         }, { once: true });
                     }, 1000);
                     return;
@@ -1473,7 +1501,7 @@ observer.observe(window.top.document.documentElement, {
                     return;
                 }
 
-                await finishMarking();
+                await finishMarking(restoreProfilePromise);
             }
         })
     });

@@ -31,27 +31,37 @@ const waitForSelector = (
     });
 };
 
-const extractSkins = (doc, skipFirst = false) => {
+const extractSkins = (doc) => {
     const card = doc.querySelector('.card.mb-3');
     if (!card) return [];
-    const toggles = [...card.querySelectorAll('[class*=fa-toggle-]')];
-    if (skipFirst) toggles.shift();
-    return toggles.map(a => ({
-        value: a.classList.contains('fa-toggle-on'),
-        skin: a.parentElement.value
-    }));
+
+    return [...card.querySelectorAll('form')].flatMap(form => {
+        const task = form.querySelector('input[name="task"]')?.value;
+        const skin = form.querySelector('input[name="skin"]')?.value;
+        const submit = form.querySelector('button[type="submit"]');
+        if (!skin || !['hide', 'show'].includes(task) || submit?.disabled) return [];
+
+        return [{
+            visible: task === 'hide',
+            params: new URLSearchParams(new FormData(form))
+        }];
+    });
 };
 
 waitForSelector('.card.mb-3', async (skinsEl) => {
     const skins = [];
     const parser = new DOMParser();
 
-    const batch = async (tasks, concurrency = 3) => {
-        const results = [];
-        for (let i = 0; i < tasks.length; i += concurrency) {
-            const chunk = tasks.slice(i, i + concurrency);
-            results.push(...await Promise.all(chunk.map(fn => fn())));
-        }
+    const batch = async (tasks, concurrency = 4) => {
+        const results = new Array(tasks.length);
+        let next = 0;
+        const worker = async () => {
+            while (next < tasks.length) {
+                const index = next++;
+                results[index] = await tasks[index]();
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(concurrency, tasks.length) }, worker));
         return results;
     };
 
@@ -62,20 +72,30 @@ waitForSelector('.card.mb-3', async (skinsEl) => {
         : await fetch('/my-profile/skins?show_hidden=true').then(res => res.text()).then(html => parser.parseFromString(html, 'text/html'));
 
     let lastPage = 1;
-    const lastPageEl = doc.querySelector('.fa-angle-double-right');
-    if (lastPageEl) lastPage = parseInt(lastPageEl.parentElement.href.split('page=').at(-1));
+    const lastPageHref = doc.querySelector('a[rel="last"]')?.getAttribute('href');
+    if (lastPageHref) {
+        lastPage = Number(new URL(lastPageHref, location.origin).searchParams.get('page')) || 1;
+    }
 
-    skins.push(...extractSkins(doc, true));
+    skins.push(...extractSkins(doc));
 
     if (!skins.length) return;
 
-    const visibleDoc = !showHidden
-        ? document
-        : await fetch('/my-profile/skins?show_hidden=false').then(res => res.text()).then(html => parser.parseFromString(html, 'text/html'));
+    const headerControls = skinsEl.querySelector('.card-header .row .col-auto');
+    if (!headerControls || document.querySelector('#hideAll')) return;
 
-    let visibleSkins = extractSkins(visibleDoc, true);
-
-    skinsEl.querySelector('.col-auto').insertAdjacentHTML('afterbegin', `<a class="px-1" id="hideAll"><i class="far fa-toggle-${visibleSkins.length ? 'on' : 'off'}"></i></a>`);
+    const hideAll = document.createElement('button');
+    hideAll.type = 'button';
+    hideAll.id = 'hideAll';
+    hideAll.className = 'link-button text-nowrap nmce-bulk-toggle disabled';
+    hideAll.disabled = true;
+    hideAll.title = 'Loading skins…';
+    hideAll.setAttribute('aria-label', 'Loading skins');
+    hideAll.setAttribute('aria-disabled', 'true');
+    const hideAllIcon = document.createElement('i');
+    hideAllIcon.className = 'fa-solid fa-toggle-on';
+    hideAll.append(hideAllIcon, 'Loading…');
+    headerControls.prepend(hideAll);
 
     const pageTasks = [];
     for (let i = 2; i <= lastPage; i++) {
@@ -90,17 +110,25 @@ waitForSelector('.card.mb-3', async (skinsEl) => {
         );
     }
 
-    const results = await batch(pageTasks, 3);
+    const results = await batch(pageTasks);
     results.forEach(pageSkins => skins.push(...pageSkins));
 
-    const hasTrue = skins.some(a => a.value);
+    const hasVisible = skins.some(skin => skin.visible);
+    hideAll.disabled = false;
+    hideAll.classList.remove('disabled');
+    hideAll.removeAttribute('aria-disabled');
+    const action = hasVisible ? 'Hide All' : 'Show All';
+    hideAll.title = `${action} Skins`;
+    hideAll.setAttribute('aria-label', hideAll.title);
+    hideAllIcon.className = `fa-solid fa-toggle-${hasVisible ? 'on' : 'off'}`;
+    hideAll.replaceChildren(hideAllIcon, action);
 
-    document.querySelector('#hideAll').onclick = async () => {
-        const toToggle = skins.filter(({ value }) => value === hasTrue);
+    hideAll.onclick = async () => {
+        const toToggle = skins.filter(({ visible }) => visible === hasVisible);
         const total = toToggle.length;
         if (!total) return;
 
-        document.querySelector('#hideAll').classList.add('disabled');
+        hideAll.disabled = true;
 
         const backdrop = document.createElement('div');
         backdrop.className = 'modal-backdrop fade show';
@@ -113,7 +141,7 @@ waitForSelector('.card.mb-3', async (skinsEl) => {
             <div class="modal-dialog modal-dialog-centered modal-sm">
                 <div class="modal-content">
                     <div class="modal-body text-center py-4">
-                        <div class="mb-2"><strong>${hasTrue ? 'Hiding' : 'Showing'} skins...</strong></div>
+                        <div class="mb-2"><strong>${hasVisible ? 'Hiding' : 'Showing'} skins...</strong></div>
                         <div class="progress mb-2" style="height: 20px">
                             <div class="progress-bar progress-bar-striped progress-bar-animated" id="skinProgressBar" style="width: 0%"></div>
                         </div>
@@ -128,13 +156,10 @@ waitForSelector('.card.mb-3', async (skinsEl) => {
         const text = document.querySelector('#skinProgressText');
         let done = 0;
 
-        const toggleTasks = toToggle.map(({ skin }) => () => {
-            const formData = new URLSearchParams();
-            formData.append("task", "toggle-skin");
-            formData.append("skin", skin);
-            return fetch(location.href, {
+        const toggleTasks = toToggle.map(({ params }) => () => {
+            return fetch('/my-profile/skins', {
                 method: "POST",
-                body: formData.toString(),
+                body: params.toString(),
                 headers: {
                     'Content-Type': 'application/x-www-form-urlencoded',
                     'Cache-Control': 'no-cache'

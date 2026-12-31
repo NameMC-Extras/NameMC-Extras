@@ -15,6 +15,7 @@
     emojis_disabled: "emojis_disabled",
     emojis_free: "emojis_free"
   };
+  const dataKeys = [...Object.keys(endPoints), "bedrock_capes", "java_capes"];
 
   function initBooleanKey(key) {
     if (!superStorage.getItem(key)) superStorage.setItem(key, "false");
@@ -27,8 +28,9 @@
     try {
       const data = JSON.parse(superStorage.getItem("supabase_data"));
       const expires = Number(superStorage.getItem("supabase_expires"));
-      return !!data &&
-        Object.keys(data).length === Object.keys(endPoints).length + 2 &&
+      return data !== null &&
+        typeof data === "object" &&
+        dataKeys.every(key => Object.hasOwn(data, key)) &&
         expires > Date.now();
     } catch {
       return false;
@@ -36,7 +38,7 @@
   }
 
   async function fetchSupabase(endPoints) {
-    const keys = [...endPoints, "bedrock_capes", "java_capes"];
+    const keys = dataKeys;
     const urls = [
       ...Object.values(endPoints).map(ep => `https://data.faav.top/${ep}.json`),
       "https://bedrockviewer.com/api/v1/capes",
@@ -63,8 +65,14 @@
   async function storeResults(results) {
     if (!results?.some(result => result !== null)) return;
 
-    const keys = [...Object.keys(endPoints), "bedrock_capes", "java_capes"];
-    const oldData = JSON.parse(superStorage.getItem("supabase_data") || "{}");
+    const keys = dataKeys;
+    let oldData;
+    try {
+      oldData = JSON.parse(superStorage.getItem("supabase_data") || "{}");
+    } catch {
+      oldData = {};
+    }
+    if (!oldData || typeof oldData !== "object" || Array.isArray(oldData)) oldData = {};
 
     keys.forEach((key, i) => {
       if (results[i] !== null) {
@@ -76,7 +84,6 @@
 
     superStorage.setItem("supabase_data", JSON.stringify(oldData));
     superStorage.setItem("supabase_expires", Date.now() + 300_000);
-    console.log("Supabase data updated (partial updates allowed).");
   }
 
   async function refreshData() {
