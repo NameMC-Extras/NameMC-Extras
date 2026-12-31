@@ -45,7 +45,7 @@ const waitForFunc = function (func, callback) {
   } else {
     setTimeout(() => {
       waitForFunc(func, callback);
-    });
+    }, 50);
   }
 };
 

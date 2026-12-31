@@ -599,13 +599,49 @@ window.addEventListener("superstorage-ready", async () => {
     var uuid = uuid_select.children[0].innerText;
     const uuidNoDash = uuid.replaceAll('-', '')
 
-    // MinecraftCapes
-    let mccData
-    if(enabledMccCapes) {
-      try {
-        const res = await fetch(`https://api.minecraftcapes.net/profile/${uuidNoDash}`)
-        mccData = await res.json()
-      } catch {}
+    let mccData;
+    let profileSkinReady = false;
+    let mccViewerExtrasApplied = false;
+
+    const renderMinecraftCapes = (data) => {
+      const capeUrl = data.animated_cape_url || data.cape_url;
+      if (typeof capeUrl !== "string" || !capeUrl || document.getElementById("minecraftcapes-mod")) return;
+
+      createCapeCard([
+        new CapeTemplate(
+          capeUrl,
+          data.animated_cape_url ? "Animated Cape" : "Static Cape",
+          "",
+          `https://minecraftcapes.net/user/${uuidNoDash}`
+        )
+      ], "MinecraftCapes Mod", undefined, false, "https://minecraftcapes.net");
+    };
+
+    // Apply results that arrive after the initial skin has already rendered.
+    const applyLateMinecraftCapesViewerExtras = () => {
+      const viewer = window.skinViewer;
+      if (!profileSkinReady || !viewer || !mccData || mccViewerExtrasApplied) return;
+
+      if (typeof mccData.ear_url === "string" && mccData.ear_url) {
+        viewer.loadEars(mccData.ear_url);
+        viewer.playerWrapper.translateY(-3);
+        viewer.zoom = 0.76;
+      }
+      if (mccData.upsideDown === true) viewer.playerWrapper.rotation.z = Math.PI;
+      mccViewerExtrasApplied = true;
+    };
+
+    // MinecraftCapes is optional and must never hold up the profile or skin viewer.
+    if (enabledMccCapes) {
+      fetch(`https://api.minecraftcapes.net/profile/${uuidNoDash}`)
+        .then(res => res.ok ? res.json() : undefined)
+        .then(data => {
+          if (!data || typeof data !== "object") return;
+          mccData = data;
+          renderMinecraftCapes(data);
+          applyLateMinecraftCapesViewerExtras();
+        })
+        .catch(() => undefined);
     }
 
     // fix uuid select
@@ -941,19 +977,6 @@ window.addEventListener("superstorage-ready", async () => {
         }).catch(() => { });
     }
 
-    // MinecraftCapes Mod Container
-    if (enabledMccCapes && mccData?.cape_url) {
-      const capeTemplates = [
-        new CapeTemplate(
-          mccData.cape_url,
-          mccData.animated_cape_url ? 'Animated Cape' : 'Static Cape',
-          "",
-          `https://minecraftcapes.net/user/${uuidNoDash}`
-        )];
-      const clickable = `<a href="https://minecraftcapes.net" target="_blank">MinecraftCapes Mod</a>`
-      createCapeCard(capeTemplates, clickable);
-    }
-
     waitForSVSelector('[data-skin-tabs] .skin-grid .skin-2d.skin-button', () => {
       setTimeout(createStealBtn);
 
@@ -1154,6 +1177,7 @@ window.addEventListener("superstorage-ready", async () => {
         if (mccData?.upsideDown) {
           skinViewer.playerWrapper.rotation.z = Math.PI;
         }
+        if (mccData) mccViewerExtrasApplied = true;
 
         // load cape
         if (capeHash !== '') {
@@ -1192,6 +1216,9 @@ window.addEventListener("superstorage-ready", async () => {
         } else {
           skinViewer.zoom = 0.86;
         }
+
+        profileSkinReady = true;
+        applyLateMinecraftCapesViewerExtras();
 
         // make layer button work
         if (!hideLayers) document.querySelector("#layer-btn").onclick = toggleLayers;

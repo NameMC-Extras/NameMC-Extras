@@ -41,7 +41,7 @@ const waitForSVSelector = function (selector, callback) {
   } else {
     setTimeout(() => {
       waitForSVSelector(selector, callback);
-    });
+    }, 50);
   }
 };
 
@@ -53,7 +53,7 @@ const waitForImage = function (callback, hash) {
   } else {
     setTimeout(() => {
       waitForImage(callback, hash);
-    });
+    }, 50);
   }
 };
 
@@ -65,7 +65,7 @@ const waitForFunc = function (func, callback) {
   } else {
     setTimeout(() => {
       waitForFunc(func, callback);
-    });
+    }, 50);
   }
 };
 
@@ -77,7 +77,7 @@ const waitForStorage = function (key, callback) {
   } else {
     setTimeout(() => {
       waitForStorage(key, callback);
-    });
+    }, 50);
   }
 };
 
@@ -89,7 +89,7 @@ const waitForCape = function (callback) {
   } else {
     setTimeout(() => {
       waitForCape(callback);
-    });
+    }, 50);
   }
 };
 

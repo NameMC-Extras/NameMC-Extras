@@ -33,10 +33,10 @@
   };
 
   const waitForStorage = (key, callback) => {
-    if (!window.superStorage) return setTimeout(() => waitForStorage(key, callback));
+    if (!window.superStorage) return setTimeout(() => waitForStorage(key, callback), 50);
     const value = window.superStorage.getItem(key);
     if (value && value.length !== 0) return callback(value);
-    setTimeout(() => waitForStorage(key, callback));
+    setTimeout(() => waitForStorage(key, callback), 50);
   };
 
   /**

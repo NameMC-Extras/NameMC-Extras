@@ -8,7 +8,24 @@
     // Start watching before the first await so dynamically inserted copy buttons
     // are converted in the same mutation cycle, before their text is painted.
     const replaceCopyButton = (copyButton) => {
-        if (!copyButton || copyButton.querySelector('.fa-copy')) return;
+        if (!copyButton) return;
+
+        // Some copy controls display the value being copied, such as the Locator
+        // Bar Color hex code. Preserve that useful text instead of iconifying it.
+        if (copyButton.matches('[style*="background-color"]') && copyButton.dataset.clipboardText) {
+            if (copyButton.querySelector('.fa-copy')) {
+                copyButton.textContent = copyButton.dataset.clipboardText;
+                copyButton.classList.remove('color-inherit');
+                delete copyButton.dataset.nmceCopyIcon;
+                if (copyButton.title === 'Copy') copyButton.removeAttribute('title');
+            }
+            return;
+        }
+
+        if (copyButton.querySelector('.fa-copy')) return;
+        const label = copyButton.textContent.trim().toLowerCase();
+        if (copyButton.id !== 'uuid-copy-button' && label !== 'copy') return;
+
         copyButton.dataset.nmceCopyIcon = 'true';
 
         const icon = document.createElement('i');
@@ -28,7 +45,12 @@
     processCopyButtons();
     const copyButtonObserver = new MutationObserver(mutations => {
         mutations.forEach(mutation => {
-            processCopyButtons(mutation.target);
+            const target = mutation.target.nodeType === Node.TEXT_NODE
+                ? mutation.target.parentElement
+                : mutation.target;
+            if (target?.nodeType === Node.ELEMENT_NODE && target.matches(copyButtonSelector)) {
+                replaceCopyButton(target);
+            }
             mutation.addedNodes.forEach(processCopyButtons);
         });
     });
@@ -1228,13 +1250,15 @@ observer.observe(window.top.document.documentElement, {
 
     const injectPages = (pages, delay = 0) => {
         pages.forEach((page, i) => {
-            setTimeout(() => customPage(...page, i), delay);
+            if (delay > 0) setTimeout(() => customPage(...page, i), delay);
+            else customPage(...page, i);
         });
     };
 
     const injectMenus = (menus, delay = 0) => {
         menus.forEach(menu => {
-            setTimeout(() => customMenuItem(...menu), delay);
+            if (delay > 0) setTimeout(() => customMenuItem(...menu), delay);
+            else customMenuItem(...menu);
         });
     };
 

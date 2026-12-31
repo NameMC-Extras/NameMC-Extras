@@ -41,7 +41,7 @@ const waitForStorage = function (key, callback) {
   } else {
     setTimeout(() => {
       waitForStorage(key, callback);
-    });
+    }, 50);
   }
 };
 
