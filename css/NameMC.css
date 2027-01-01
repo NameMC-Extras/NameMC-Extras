@@ -649,3 +649,59 @@ a:has([class*=fa-eye]) {
     gap: 0.15rem;
     margin-left: auto;
 }
+
+/* NameMC's Astro frontend does not include Bootstrap's modal runtime. */
+html[data-theme] .nmce-settings-trigger {
+    color: inherit;
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+html[data-theme] #settingsModal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 2147483646;
+    overflow: auto;
+    padding: 1rem;
+}
+
+html[data-theme] #settingsModal .modal-dialog {
+    width: min(720px, calc(100vw - 2rem));
+    max-height: calc(100vh - 2rem);
+    margin: 0 auto;
+}
+
+html[data-theme] #settingsModal .modal-content {
+    color: var(--ink, inherit);
+    background: var(--panel, var(--bs-body-bg));
+    border: 1px solid var(--panel-border, currentColor);
+    border-radius: var(--radius, .5rem);
+    overflow: hidden;
+}
+
+html[data-theme] #settingsModal .modal-header,
+html[data-theme] #settingsModal .modal-footer {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    padding: 1rem;
+}
+
+html[data-theme] #settingsModal .modal-header .btn-close {
+    margin-inline-start: auto;
+}
+
+html[data-theme] #settingsModal .modal-body {
+    max-height: calc(100vh - 10rem);
+    padding: 1rem;
+    overflow: auto;
+}
+
+html[data-theme] .nmce-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483645;
+    background: rgb(0 0 0 / 60%);
+}

@@ -1102,29 +1102,59 @@ observer.observe(window.top.document.documentElement, {
                 }
             });
 
-            waitForSelector('nav .nav-item [data-bs-theme-value], .skin-editor-site [data-bs-theme-value]',
+            waitForSelector('nav .nav-item [data-bs-theme-value], .skin-editor-site [data-bs-theme-value], header [data-theme-toggle]',
                 /**
                  * @param {HTMLElement} themeButton
                  */
                 (themeButton) => {
                     const navItem = themeButton.closest('.nav-item');
                     const editorSite = themeButton.closest('.skin-editor-site');
-                    const container = navItem || editorSite;
+                    const astroTools = themeButton.matches('[data-theme-toggle]') ? themeButton.closest('.tools') : null;
+                    const container = navItem || editorSite || astroTools;
                     if (!container || container.querySelector('[data-bs-target="#settingsModal"]')) return;
 
                     const settingsButton = document.createElement('button');
                     settingsButton.type = 'button';
-                    settingsButton.className = editorSite ? 'skin-editor-site-link' : 'nav-link pe-0';
+                    settingsButton.className = editorSite
+                        ? 'skin-editor-site-link'
+                        : astroTools ? 'theme nmce-settings-trigger' : 'nav-link pe-0';
                     settingsButton.dataset.bsToggle = 'modal';
                     settingsButton.dataset.bsTarget = '#settingsModal';
                     settingsButton.title = 'NameMC Extras Settings';
                     settingsButton.setAttribute('aria-label', 'NameMC Extras Settings');
 
                     const icon = document.createElement('i');
-                    icon.className = editorSite ? 'fa-solid fa-gear' : 'fas fa-cog';
+                    icon.className = editorSite || astroTools ? 'fa-solid fa-gear' : 'fas fa-cog';
                     settingsButton.append(icon);
 
-                    if (editorSite) {
+                    if (astroTools) {
+                        settingsButton.onclick = () => {
+                            const modal = document.querySelector('#settingsModal');
+                            if (!modal) return;
+
+                            const close = () => {
+                                modal.classList.remove('show');
+                                modal.style.display = 'none';
+                                modal.setAttribute('aria-hidden', 'true');
+                                document.body.style.removeProperty('overflow');
+                                document.querySelector('.nmce-modal-backdrop')?.remove();
+                            };
+
+                            modal.style.display = 'block';
+                            modal.classList.add('show');
+                            modal.setAttribute('aria-hidden', 'false');
+                            document.body.style.overflow = 'hidden';
+
+                            const backdrop = document.createElement('div');
+                            backdrop.className = 'nmce-modal-backdrop';
+                            backdrop.onclick = close;
+                            document.body.append(backdrop);
+                            modal.querySelectorAll('[data-bs-dismiss="modal"]').forEach(button => {
+                                button.onclick = close;
+                            });
+                        };
+                        themeButton.replaceWith(settingsButton);
+                    } else if (editorSite) {
                         const themeButtons = [...editorSite.querySelectorAll(':scope > [data-bs-theme-value]')];
                         editorSite.insertBefore(settingsButton, themeButtons[0]);
                         themeButtons.forEach(button => button.remove());
@@ -1148,18 +1178,20 @@ observer.observe(window.top.document.documentElement, {
     };
 
     const customPage = (page, name, title, icon, order = 0) => {
-        waitForSelector('.nav-link[href="https://store.namemc.com/category/emerald"]', (emeraldLink) => {
+        waitForSelector('.nav-link[href="https://store.namemc.com/category/emerald"], header .sections > a[href="https://store.namemc.com/category/emerald"]', (emeraldLink) => {
             var isPage = location.pathname == "/extras/" + page;
             var storeNavBar = emeraldLink?.parentElement;
             if (!storeNavBar) return;
+            const astroNav = storeNavBar.matches('.sections');
 
             // Navbar item — placed by order index so timing races can't shuffle it.
-            const navList = storeNavBar.parentElement;
-            if (navList && !navList.querySelector(`:scope > .nav-item[data-extras-page="${page}"]`)) {
-                const navItem = document.createRange().createContextualFragment(
-                    `<li class='nav-item' data-extras-page='${page}' data-extras-order='${order}'><a class='nav-link${isPage ? " active" : ""}' href='/extras/${page}'>${name}</a></li>`
+            const navList = astroNav ? storeNavBar : storeNavBar.parentElement;
+            if (navList && !navList.querySelector(`:scope > [data-extras-page="${page}"]`)) {
+                const navItem = document.createRange().createContextualFragment(astroNav
+                    ? `<a data-extras-page='${page}' data-extras-order='${order}' href='/extras/${page}'${isPage ? " aria-current='page'" : ""}>${name}</a>`
+                    : `<li class='nav-item' data-extras-page='${page}' data-extras-order='${order}'><a class='nav-link${isPage ? " active" : ""}' href='/extras/${page}'>${name}</a></li>`
                 ).firstElementChild;
-                insertOrdered(navItem, order, navList, storeNavBar);
+                insertOrdered(navItem, order, navList, astroNav ? emeraldLink : storeNavBar);
             }
 
             // Dropdown menu item — same ordered insertion.
@@ -1171,6 +1203,24 @@ observer.observe(window.top.document.documentElement, {
                 ).firstElementChild;
                 insertOrdered(dropItem, order, dropMenu, dropDivider);
             });
+
+            if (astroNav) {
+                const mobileMenu = document.querySelector('header .site-menu .menu-panel');
+                if (mobileMenu && !mobileMenu.querySelector(`[data-extras-page="${page}"]`)) {
+                    const dropItem = document.createElement('a');
+                    dropItem.id = page;
+                    dropItem.href = `/extras/${page}`;
+                    dropItem.dataset.extrasPage = page;
+                    dropItem.dataset.extrasOrder = String(order);
+                    dropItem.title = name;
+                    const dropIcon = document.createElement('i');
+                    dropIcon.className = icon;
+                    dropIcon.setAttribute('aria-hidden', 'true');
+                    dropItem.append(dropIcon, name);
+                    const storeItem = mobileMenu.querySelector('a[href="https://store.namemc.com/category/emerald"]');
+                    insertOrdered(dropItem, order, mobileMenu, storeItem);
+                }
+            }
 
             if (isPage) {
                 document.title = title + " | NameMC Extras";

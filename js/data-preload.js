@@ -93,11 +93,10 @@
   }
 
   try {
-    // Firefox exposes Web Locks to content scripts through an Xray wrapper. The
-    // returned Promise cannot be awaited there (accessing `.then` throws
-    // "Permission denied"), so use the normal freshness check without the
-    // cross-tab lock. Chrome can safely retain the lock optimization.
-    const isFirefox = typeof browser !== "undefined" && browser.runtime?.id;
+    // Firefox exposes the Web Locks result through an Xray wrapper whose `.then`
+    // cannot be accessed from this content-script compartment. The freshness
+    // check still prevents routine refetches; only Chrome uses the cross-tab lock.
+    const isFirefox = navigator.userAgent.includes("Firefox/");
     if (!isFirefox && navigator.locks?.request) {
       await navigator.locks.request("namemc-extras-data-refresh", refreshData);
     } else {
