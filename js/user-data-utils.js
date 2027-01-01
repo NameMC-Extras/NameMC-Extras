@@ -25,6 +25,8 @@
             this.domain = window.location.origin;
             this.cache = new Map();
             this.captchaPromise = null;
+            this._badgeAssignmentsByUser = new Map();
+            this._capeAssignmentsByUser = new Map();
         }
 
         getSupabaseData() {
@@ -32,8 +34,23 @@
                 const raw = superStorage.getItem('supabase_data');
                 // Reuse the last parse unless the raw value actually changed.
                 if (raw === this._supabaseRaw) return this._supabaseParsed;
+                const parsed = raw ? JSON.parse(raw) : {};
                 this._supabaseRaw = raw;
-                this._supabaseParsed = raw ? JSON.parse(raw) : {};
+                this._supabaseParsed = parsed;
+                this._badgeAssignmentsByUser = new Map();
+                this._capeAssignmentsByUser = new Map();
+                for (const assignment of this._supabaseParsed.user_badges || []) {
+                    if (!this._badgeAssignmentsByUser.has(assignment.user)) {
+                        this._badgeAssignmentsByUser.set(assignment.user, new Set());
+                    }
+                    this._badgeAssignmentsByUser.get(assignment.user).add(assignment.badge);
+                }
+                for (const assignment of this._supabaseParsed.user_capes || []) {
+                    if (!this._capeAssignmentsByUser.has(assignment.user)) {
+                        this._capeAssignmentsByUser.set(assignment.user, []);
+                    }
+                    this._capeAssignmentsByUser.get(assignment.user).push(assignment);
+                }
                 return this._supabaseParsed;
             } catch (error) {
                 // Consumers retain their existing cached data.
@@ -43,16 +60,15 @@
 
         getUserCustomBadges(userUuid) {
             if (!userUuid) return [];
-            const { badges: allBadges = [], user_badges: userBadges = [] } = this.getSupabaseData();
-            const userBadgeIds = new Set(userBadges.filter(ub => ub.user === userUuid).map(ub => ub.badge));
+            const { badges: allBadges = [] } = this.getSupabaseData();
+            const userBadgeIds = this._badgeAssignmentsByUser.get(userUuid) || new Set();
             return allBadges.filter(badge => userBadgeIds.has(badge.id));
         }
 
         getUserCustomCapes(userUuid) {
             if (!userUuid) return { capes: [], equippedCape: null };
-            const { capes: allCapes = [], user_capes: userCapes = [] } = this.getSupabaseData();
-
-            const userCapeAssignments = userCapes.filter(uc => uc.user === userUuid);
+            const { capes: allCapes = [] } = this.getSupabaseData();
+            const userCapeAssignments = this._capeAssignmentsByUser.get(userUuid) || [];
             const userCapeIds = new Set(userCapeAssignments.map(uc => uc.cape));
 
             const assignmentMap = new Map(userCapeAssignments.map(uc => [uc.cape, uc]));
@@ -76,10 +92,6 @@
 
             const equippedCape = userCustomCapes.find(c => c.equipped) || null;
             return { capes: userCustomCapes, equippedCape };
-        }
-
-        async fetchUUID() {
-            return await waitForProfileSelector('[value=standard]', uuid => uuid.value.trim());
         }
 
         parseUserProfile(doc, uuid) {
@@ -341,14 +353,6 @@
             return profiles;
         }
     }
-
-    const waitForProfileSelector = (selector, callback) => new Promise(resolve => {
-        const check = () => {
-            const el = document.querySelector(selector);
-            el ? resolve(callback(el)) : setTimeout(check, 100);
-        };
-        check();
-    });
 
     if (typeof window.superStorage === 'undefined') {
         window.addEventListener("superstorage-ready", async () => {

@@ -17,6 +17,7 @@
     emojis_free: "emojis_free"
   };
   const dataKeys = [...Object.keys(endPoints), "bedrock_capes", "java_capes"];
+  const DATA_SCHEMA = "1";
 
   function initBooleanKey(key) {
     if (!superStorage.getItem(key)) superStorage.setItem(key, "false");
@@ -26,13 +27,22 @@
   initBooleanKey("customTheme");
 
   function hasFreshData() {
+    const expires = Number(superStorage.getItem("supabase_expires"));
+    if (expires <= Date.now() || !superStorage.getItem("supabase_data")) return false;
+    if (superStorage.getItem("supabase_schema") === DATA_SCHEMA) return true;
+
+    // One-time migration for caches written by older extension versions. Future
+    // page loads use the compact schema marker instead of parsing the full blob.
     try {
       const data = JSON.parse(superStorage.getItem("supabase_data"));
-      const expires = Number(superStorage.getItem("supabase_expires"));
-      return data !== null &&
+      const complete = data !== null &&
         typeof data === "object" &&
-        dataKeys.every(key => Object.hasOwn(data, key)) &&
-        expires > Date.now();
+        dataKeys.every(key => Object.hasOwn(data, key));
+      if (complete) {
+        superStorage.setItem("supabase_schema", DATA_SCHEMA);
+        superStorage.setItem("supabase_announcements", JSON.stringify(data.announcements || []));
+      }
+      return complete;
     } catch {
       return false;
     }
@@ -78,6 +88,8 @@
     });
 
     superStorage.setItem("supabase_data", JSON.stringify(oldData));
+    superStorage.setItem("supabase_schema", DATA_SCHEMA);
+    superStorage.setItem("supabase_announcements", JSON.stringify(oldData.announcements || []));
     superStorage.setItem("supabase_expires", Date.now() + 300_000);
   }
 

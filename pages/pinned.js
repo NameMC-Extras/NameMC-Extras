@@ -54,6 +54,31 @@
     let allPinnedUsers = []; // Store just the UUID/pinnedAt data
     let currentPageProfiles = []; // Store detailed profiles for current page only
     let totalUsersCount = 0;
+    const activeSkinViewers = new Set();
+
+    const suspendViewerWhenHidden = (viewer, canvas) => {
+        let visible = true;
+        const sync = () => { viewer.renderPaused = document.hidden || !visible; };
+        const observer = new IntersectionObserver(([entry]) => {
+            visible = Boolean(entry?.isIntersecting);
+            sync();
+        }, { rootMargin: '100px' });
+        observer.observe(canvas);
+        document.addEventListener('visibilitychange', sync);
+        sync();
+        return () => {
+            observer.disconnect();
+            document.removeEventListener('visibilitychange', sync);
+        };
+    };
+
+    const disposeActiveSkinViewers = () => {
+        activeSkinViewers.forEach(entry => {
+            entry.stopVisibilityTracking();
+            entry.viewer.dispose();
+        });
+        activeSkinViewers.clear();
+    };
 
     // Cache management for user profiles
     const CACHE_DURATION = 10 * 60 * 1000; // 10 minutes in milliseconds
@@ -397,6 +422,9 @@
                 // Try to fetch skin from UUID
                 skinUrl = await getSkinFromId(userProfile.uuid);
             }
+            // Pagination may have replaced this card while its skin request was
+            // in flight. Do not allocate a WebGL context for a detached canvas.
+            if (!canvas.isConnected) return null;
 
             // Create skin viewer
             const skinViewer = new window.skinview3d.SkinViewer({
@@ -427,6 +455,10 @@
             skinViewer.cameraLight.intensity = .38;
             skinViewer.cameraLight.position.set(12, 25, 0);
             skinViewer.zoom = 0.86;
+            activeSkinViewers.add({
+                viewer: skinViewer,
+                stopVisibilityTracking: suspendViewerWhenHidden(skinViewer, canvas)
+            });
 
             canvas.addEventListener(
                 "contextmenu",
@@ -482,6 +514,7 @@
 
     const displayCurrentPage = async (updateUrl = true) => {
         const container = document.getElementById('pinned-users-container');
+        disposeActiveSkinViewers();
 
         // Show loading state
         container.innerHTML = `

@@ -1,4 +1,14 @@
 (async () => {
+    const suspendViewerWhenHidden = (viewer, canvas) => {
+        let visible = true;
+        const sync = () => { viewer.renderPaused = document.hidden || !visible; };
+        new IntersectionObserver(([entry]) => {
+            visible = Boolean(entry?.isIntersecting);
+            sync();
+        }, { rootMargin: '100px' }).observe(canvas);
+        document.addEventListener('visibilitychange', sync);
+        sync();
+    };
     const nativeAnimatePreference = localStorage.getItem('namemc_animate');
     var paused = nativeAnimatePreference !== null
         ? nativeAnimatePreference !== 'true'
@@ -20,9 +30,15 @@
     var model = "auto-detect";
 
     /** Utility waiters */
-    const waitFor = (conditionFn, callback) => {
-        if (conditionFn()) return setTimeout(callback);
-        setTimeout(() => waitFor(conditionFn, callback), 50);
+    const waitFor = (conditionFn, callback, timeout = 30000) => {
+        const deadline = performance.now() + timeout;
+        const check = () => {
+            let value;
+            try { value = conditionFn(); } catch { }
+            if (value) return callback();
+            if (performance.now() < deadline) setTimeout(check, 50);
+        };
+        check();
     };
 
     const waitForSelector = (
@@ -308,6 +324,7 @@
                 skin: null,
                 preserveDrawingBuffer: true
             });
+            suspendViewerWhenHidden(skinViewer, skinContainer);
 
             connectElytraButton(skinViewer);
 

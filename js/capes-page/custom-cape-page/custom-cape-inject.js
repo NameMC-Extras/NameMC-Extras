@@ -1,4 +1,15 @@
 
+const suspendViewerWhenHidden = (viewer, canvas) => {
+  let visible = true;
+  const sync = () => { viewer.renderPaused = document.hidden || !visible; };
+  new IntersectionObserver(([entry]) => {
+    visible = Boolean(entry?.isIntersecting);
+    sync();
+  }, { rootMargin: '100px' }).observe(canvas);
+  document.addEventListener('visibilitychange', sync);
+  sync();
+};
+
 const waitForSelector = (
   selector,
   callback,
@@ -510,6 +521,7 @@ const fetchGappleProfile = (() => {
           cape: capeURL,
           preserveDrawingBuffer: true
         });
+        suspendViewerWhenHidden(skinViewer, skinContainer);
 
         connectElytraButton(skinViewer);
 

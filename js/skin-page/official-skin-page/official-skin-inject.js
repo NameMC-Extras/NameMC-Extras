@@ -3,6 +3,17 @@
  * HELPERS
  */
 
+const suspendViewerWhenHidden = (viewer, canvas) => {
+  let visible = true;
+  const sync = () => { viewer.renderPaused = document.hidden || !visible; };
+  new IntersectionObserver(([entry]) => {
+    visible = Boolean(entry?.isIntersecting);
+    sync();
+  }, { rootMargin: '100px' }).observe(canvas);
+  document.addEventListener('visibilitychange', sync);
+  sync();
+};
+
 const waitForSelector = (
   selector,
   callback,
@@ -88,6 +99,7 @@ window.addEventListener("superstorage-ready", async () => {
           skin: texture,
           preserveDrawingBuffer: true
         });
+        suspendViewerWhenHidden(viewer, canvas);
         viewer.controls.enableRotate = true;
         viewer.controls.enableZoom = false;
         viewer.controls.enablePan = false;

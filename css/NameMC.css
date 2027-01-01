@@ -1171,13 +1171,23 @@ html[data-theme] .nmce-cape-order-command:disabled {
 
 html[data-theme] .nmce-cape-order-presets {
     display: grid;
-    grid-template-columns: minmax(7rem, 1fr) minmax(7rem, 1fr) auto auto auto;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
     align-items: center;
     gap: var(--space-2, .5rem);
     width: 100%;
 }
 
-html[data-theme] .nmce-cape-order-presets > .control {
+html[data-theme] .nmce-cape-preset-use,
+html[data-theme] .nmce-cape-preset-save {
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+    gap: 0;
+}
+
+html[data-theme] .nmce-cape-preset-use > .control,
+html[data-theme] .nmce-cape-preset-save > .control {
+    flex: 1 1 auto;
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
@@ -1188,6 +1198,24 @@ html[data-theme] .nmce-cape-order-presets > .control {
     border: 1px solid var(--field-border, var(--line));
     border-radius: var(--radius, .5rem);
     font: inherit;
+}
+
+html[data-theme] .nmce-cape-preset-use > .control,
+html[data-theme] .nmce-cape-preset-save > .control {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+}
+
+html[data-theme] .nmce-cape-preset-use > .nmce-cape-order-command,
+html[data-theme] .nmce-cape-preset-save > .nmce-cape-order-command {
+    margin-inline-start: -1px;
+    border-radius: 0;
+}
+
+html[data-theme] .nmce-cape-preset-use > .nmce-cape-order-command:last-child,
+html[data-theme] .nmce-cape-preset-save > .nmce-cape-order-command:last-child {
+    border-start-end-radius: var(--radius, .5rem);
+    border-end-end-radius: var(--radius, .5rem);
 }
 
 html[data-theme] .nmce-cape-order-list {
@@ -1257,11 +1285,12 @@ html[data-theme] .nmce-cape-order-status {
     }
 
     html[data-theme] .nmce-cape-order-presets {
-        grid-template-columns: 1fr 1fr auto;
+        grid-template-columns: 1fr;
     }
 
-    html[data-theme] .nmce-cape-order-presets > .control {
-        grid-column: 1 / -1;
+    html[data-theme] .nmce-cape-preset-use,
+    html[data-theme] .nmce-cape-preset-save {
+        width: 100%;
     }
 }
 
@@ -2474,9 +2503,11 @@ html[data-theme] .nmce-modal-backdrop.show {
     opacity: 1;
 }
 
-/* NameMC's scoped Astro emoji rule does not cover extension-created emoji,
-   and theme/layout overrides must never allow intrinsic SVG dimensions. */
-html[data-theme] img.emoji {
+/* NameMC's scoped Astro emoji rule does not cover extension-created emoji.
+   Keep this normalization on extension-owned surfaces only; applying it to
+   every `.emoji` overrides native service flags' explicit 16px dimensions. */
+html[data-theme] #settingsModal img.emoji,
+html[data-theme] img#emoji_override.emoji {
     display: inline-block !important;
     width: 1em !important;
     height: 1em !important;
@@ -2490,7 +2521,7 @@ html[data-theme] img.emoji {
 }
 
 /* Emoji-picker tiles are artwork, not inline emoji. Keep their intentional
-   preview dimensions while normalizing every inline NameMC emoji above. */
+   preview dimensions. */
 html[data-theme] .emoji-grid img.emoji[width="80"] {
     width: 80px !important;
     height: 80px !important;

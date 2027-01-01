@@ -11,10 +11,11 @@ class AnnouncementManager {
         if (!document.contentType.startsWith('text/html')) return;
         if (window.location.hostname === 'store.namemc.com') return;
 
-        const load = (raw) => {
+        const load = (raw, fullDataset = false) => {
             if (!raw) return false;
             try {
-                const latestAnnouncement = JSON.parse(raw).announcements?.[0];
+                const parsed = JSON.parse(raw);
+                const latestAnnouncement = (fullDataset ? parsed.announcements : parsed)?.[0];
                 if (latestAnnouncement && !this.isDismissed(latestAnnouncement.id)) {
                     this.currentAnnouncement = latestAnnouncement;
                     this.createAnnouncementBanner();
@@ -25,9 +26,12 @@ class AnnouncementManager {
             return true;
         };
 
-        if (load(superStorage.getItem('supabase_data'))) return;
+        if (load(superStorage.getItem('supabase_announcements'))) return;
+        // Backward-compatible one-time fallback for an old cache. data-preload
+        // writes the compact key as soon as it validates or refreshes that cache.
+        if (load(superStorage.getItem('supabase_data'), true)) return;
         const onStorageSync = (event) => {
-            if (event.detail?.key !== 'supabase_data') return;
+            if (event.detail?.key !== 'supabase_announcements') return;
             if (load(event.detail.value)) window.removeEventListener('superstorage-sync', onStorageSync);
         };
         window.addEventListener('superstorage-sync', onStorageSync);

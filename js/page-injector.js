@@ -315,6 +315,7 @@ observer.observe(window.top.document.documentElement, {
     // Shared state
     const __wfs_listeners = [];
     let __wfs_observer = null;
+    let __wfs_frame = 0;
 
     function waitForSelector(
         selector,
@@ -372,6 +373,12 @@ observer.observe(window.top.document.documentElement, {
     // selector's leading ancestor), which is what made the settings cog and other
     // injected UI intermittently fail to appear until a refresh.
     function handleMutations() {
+        if (__wfs_frame) return;
+        __wfs_frame = requestAnimationFrame(scanWaitForSelectors);
+    }
+
+    function scanWaitForSelectors() {
+        __wfs_frame = 0;
         for (let i = __wfs_listeners.length - 1; i >= 0; i--) {
             const listener = __wfs_listeners[i];
             const match = listener.root.querySelector(listener.selector);
@@ -392,6 +399,8 @@ observer.observe(window.top.document.documentElement, {
         if (__wfs_listeners.length === 0 && __wfs_observer) {
             __wfs_observer.disconnect();
             __wfs_observer = null;
+            if (__wfs_frame) cancelAnimationFrame(__wfs_frame);
+            __wfs_frame = 0;
         }
     }
 
@@ -744,14 +753,6 @@ observer.observe(window.top.document.documentElement, {
                 element.classList.toggle(config.marker, hidden);
             });
         }
-        // Re-mark visible elements after removing marker classes above so the
-        // next live toggle can hide them without another page mutation.
-        markCurrentProfileFeatures();
-        for (const [name, config] of Object.entries(profileVisibilitySettings)) {
-            if (!settingHidesFeature(name)) {
-                document.querySelectorAll(`.${config.marker}`).forEach(element => element.classList.remove(config.marker));
-            }
-        }
     };
 
     let profileVisibilityFrame = null;
@@ -772,7 +773,11 @@ observer.observe(window.top.document.documentElement, {
     });
     if (isProfilePage) {
         const visibilityRoot = document.querySelector('main article.profile, main') || document.documentElement;
-        new MutationObserver(queueProfileVisibilityUpdate).observe(visibilityRoot, { childList: true, subtree: true });
+        const visibilityObserver = new MutationObserver(queueProfileVisibilityUpdate);
+        visibilityObserver.observe(visibilityRoot, { childList: true, subtree: true });
+        const retireVisibilityObserver = () => setTimeout(() => visibilityObserver.disconnect(), 10000);
+        if (document.readyState === 'complete') retireVisibilityObserver();
+        else window.addEventListener('load', retireVisibilityObserver, { once: true });
     }
 
     const createSettingsButton = () => {
@@ -963,7 +968,9 @@ observer.observe(window.top.document.documentElement, {
         waitForHtmlDataTheme(() => {
             if (document.querySelector(".no-js")) return;
 
-            waitForSelector("[href*=namemc]", () => {
+            const ensureSettingsModal = () => {
+                if (document.querySelector("#settingsModal")) return;
+
                 // inject modal html
                 (document.body || root).insertAdjacentHTML('beforeend', modalHTML);
                 const settingsModalEl = document.querySelector("#settingsModal");
@@ -1391,7 +1398,7 @@ observer.observe(window.top.document.documentElement, {
                     superStorage.linksTextArea = linksTextAreaEl.value;
                     linksTextArea = linksTextAreaEl.value;
                 }
-            });
+            };
 
             waitForSelector('nav .nav-item [data-bs-theme-value], .skin-editor-site [data-bs-theme-value], header [data-theme-toggle]',
                 /**
@@ -1413,6 +1420,11 @@ observer.observe(window.top.document.documentElement, {
                     settingsButton.dataset.bsTarget = '#settingsModal';
                     settingsButton.title = 'NameMC Extras Settings';
                     settingsButton.setAttribute('aria-label', 'NameMC Extras Settings');
+                    // Build the fairly large settings UI only when it is requested.
+                    // This target-level handler runs before the document-level modal
+                    // compatibility handler, so the modal exists by the time that
+                    // handler resolves data-bs-target.
+                    settingsButton.addEventListener('click', ensureSettingsModal, { capture: true });
 
                     const icon = document.createElement('i');
                     icon.className = editorSite || astroTools ? 'fa-solid fa-gear' : 'fas fa-cog';

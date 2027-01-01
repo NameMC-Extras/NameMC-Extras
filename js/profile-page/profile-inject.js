@@ -25,8 +25,13 @@ class CapeTemplate {
 const __wf_tasks = [];
 let __wf_timer = null;
 const __wf_tick = () => {
+  const now = performance.now();
   for (let i = __wf_tasks.length - 1; i >= 0; i--) {
     const task = __wf_tasks[i];
+    if (task.expires && now >= task.expires) {
+      __wf_tasks.splice(i, 1);
+      continue;
+    }
     let ready = false;
     try { ready = !!task.cond(); } catch { }
     if (ready) {
@@ -36,11 +41,12 @@ const __wf_tick = () => {
   }
   if (!__wf_tasks.length && __wf_timer) { clearInterval(__wf_timer); __wf_timer = null; }
 };
-const waitFor = (conditionFn, callback) => {
+const waitFor = (conditionFn, callback, timeout = 30000) => {
   let ready = false;
   try { ready = !!conditionFn(); } catch { }
   if (ready) return setTimeout(callback);
-  __wf_tasks.push({ cond: conditionFn, cb: callback });
+  const task = { cond: conditionFn, cb: callback, expires: timeout ? performance.now() + timeout : 0 };
+  __wf_tasks.push(task);
   if (!__wf_timer) __wf_timer = setInterval(__wf_tick, 50);
 };
 
@@ -48,6 +54,7 @@ const waitFor = (conditionFn, callback) => {
 // instead of each creating its own (less work per DOM mutation during load).
 const __wfs_listeners = [];
 let __wfs_observer = null;
+let __wfs_frame = 0;
 const __wfs_removeListener = (listener) => {
   clearTimeout(listener.timer);
   const index = __wfs_listeners.indexOf(listener);
@@ -55,6 +62,8 @@ const __wfs_removeListener = (listener) => {
   if (!__wfs_listeners.length && __wfs_observer) {
     __wfs_observer.disconnect();
     __wfs_observer = null;
+    if (__wfs_frame) cancelAnimationFrame(__wfs_frame);
+    __wfs_frame = 0;
   }
 };
 const __wfs_invoke = (callback, match) => {
@@ -71,6 +80,11 @@ const __wfs_invoke = (callback, match) => {
 // in the DOM but never matched. That's what made features intermittently fail to
 // appear (name history, settings cog, created-at/links) until a refresh.
 const __wfs_handleMutations = () => {
+  if (__wfs_frame) return;
+  __wfs_frame = requestAnimationFrame(__wfs_scan);
+};
+const __wfs_scan = () => {
+  __wfs_frame = 0;
   for (let i = __wfs_listeners.length - 1; i >= 0; i--) {
     const listener = __wfs_listeners[i];
     const match = listener.root.querySelector(listener.selector);
@@ -115,37 +129,6 @@ const waitForSelector = (
   });
 };
 
-const watchSelector = (selector, callback, { root = document } = {}) => {
-  // Process existing elements once
-  const existing = root.querySelectorAll(selector);
-  for (let i = 0; i < existing.length; i++) callback(existing[i]);
-
-  const observer = new MutationObserver(mutations => {
-    for (let i = 0; i < mutations.length; i++) {
-      const mutation = mutations[i];
-      const nodes = mutation.addedNodes;
-      for (let j = 0; j < nodes.length; j++) {
-        const node = nodes[j];
-        if (node.nodeType !== 1) continue;
-
-        // If the node itself matches
-        if (node.matches(selector)) callback(node);
-
-        // Query descendants only if node itself didn’t match
-        const descendants = node.querySelectorAll(selector);
-        for (let k = 0; k < descendants.length; k++) {
-          callback(descendants[k]);
-        }
-      }
-    }
-  });
-
-  observer.observe(root.documentElement || root, { childList: true, subtree: true });
-
-  // Return a disconnect function
-  return () => observer.disconnect();
-};
-
 const waitForSVSelector = (selector, callback) =>
   waitFor(() => document.querySelector(selector) && window.skinview3d?.SkinViewer, callback);
 
@@ -176,6 +159,18 @@ const waitForTooltip = (callback) => {
 
 const getProfileUsername = () =>
   document.querySelector('main h1[translate="no"]')?.textContent.trim();
+
+const suspendViewerWhenHidden = (viewer, canvas) => {
+  let visible = true;
+  const sync = () => { viewer.renderPaused = document.hidden || !visible; };
+  const observer = new IntersectionObserver(([entry]) => {
+    visible = Boolean(entry?.isIntersecting);
+    sync();
+  }, { rootMargin: '100px' });
+  observer.observe(canvas);
+  document.addEventListener('visibilitychange', sync);
+  sync();
+};
 
 window.addEventListener("superstorage-ready", async () => {
   const rows = 9;
@@ -328,7 +323,7 @@ window.addEventListener("superstorage-ready", async () => {
 
   const readOfficialCapeCatalog = () => {
     try {
-      const data = JSON.parse(superStorage.getItem('supabase_data') || '{}');
+      const data = parseSupabase() || {};
       return Array.isArray(data.nmc_capes)
         ? data.nmc_capes.filter(cape => /^[a-f\d]{16}$/i.test(cape?.id || ''))
         : [];
@@ -404,13 +399,17 @@ window.addEventListener("superstorage-ready", async () => {
                 <button type="button" class="nmce-cape-order-command" data-tone="warning" data-nmce-cape-order-reset><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Reset to NameMC default</button>
               </div>
               <div class="nmce-cape-order-presets" aria-label="Cape order presets">
-                <select class="control" data-nmce-cape-preset-select aria-label="Saved cape order presets">
-                  <option value="">Saved presets</option>
-                </select>
-                <input class="control" type="text" maxlength="40" placeholder="Preset name" aria-label="Preset name" data-nmce-cape-preset-name>
-                <button type="button" class="nmce-cape-order-command" data-nmce-cape-preset-save><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
-                <button type="button" class="nmce-cape-order-command" data-nmce-cape-preset-apply disabled><i class="fa-solid fa-check" aria-hidden="true"></i> Apply</button>
-                <button type="button" class="nmce-cape-order-command" data-tone="danger" data-nmce-cape-preset-delete disabled aria-label="Delete preset" title="Delete preset"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+                <div class="nmce-cape-preset-use">
+                  <select class="control" data-nmce-cape-preset-select aria-label="Saved cape order presets">
+                    <option value="">Saved presets</option>
+                  </select>
+                  <button type="button" class="nmce-cape-order-command" data-nmce-cape-preset-apply disabled><i class="fa-solid fa-check" aria-hidden="true"></i> Apply</button>
+                  <button type="button" class="nmce-cape-order-command" data-tone="danger" data-nmce-cape-preset-delete disabled aria-label="Delete preset" title="Delete preset"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+                </div>
+                <div class="nmce-cape-preset-save">
+                  <input class="control" type="text" maxlength="40" placeholder="Preset name" aria-label="Preset name" data-nmce-cape-preset-name>
+                  <button type="button" class="nmce-cape-order-command" data-nmce-cape-preset-save><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
+                </div>
               </div>
             </div>
             <div class="cape-list nmce-cape-order-list" aria-label="Cape order"></div>
@@ -428,9 +427,9 @@ window.addEventListener("superstorage-ready", async () => {
       clearTimeout(status.nmceTimer);
       status.nmceTimer = setTimeout(() => { status.textContent = ''; }, 2200);
     };
-    const persist = (label = 'Custom order') => {
+    const persist = (label = 'Custom order', statusMessage = `${label} saved.`) => {
       saveGlobalCapeOrder(currentKeys(), label);
-      setStatus(`${label} saved.`);
+      setStatus(statusMessage);
     };
 
     const presetSelect = modal.querySelector('[data-nmce-cape-preset-select]');
@@ -485,7 +484,7 @@ window.addEventListener("superstorage-ready", async () => {
         .sort((a, b) => (positions.get(a.item.dataset.hash) ?? Number.MAX_SAFE_INTEGER)
           - (positions.get(b.item.dataset.hash) ?? Number.MAX_SAFE_INTEGER) || a.index - b.index)
         .forEach(({ item }) => list.append(item));
-      persist(`Preset “${preset.name}”`);
+      persist(`Preset “${preset.name}”`, `Preset “${preset.name}” applied.`);
     });
     presetDelete.addEventListener('click', () => {
       const name = presetSelect.value;
@@ -745,12 +744,16 @@ window.addEventListener("superstorage-ready", async () => {
     capeOrderFrame = null;
     const wardrobe = document.querySelector('[data-profile-part="wardrobe"], .col-md-auto.order-md-1');
     if (!wardrobe) return;
-    [...wardrobe.children]
-      .filter(child => child.matches('section.capes:not([data-nmce-cape-card]):not(:has(form[action*="optifine.net"]))'))
-      .forEach(bindCapeCollection);
+    const nativeSections = [...wardrobe.children]
+      .filter(child => child.matches('section.capes:not([data-nmce-cape-card]):not(:has(form[action*="optifine.net"]))'));
+    nativeSections.forEach(bindCapeCollection);
     capeOrderObserver?.disconnect();
     capeOrderObserver = new MutationObserver(queueCapeOrderReconcile);
-    capeOrderObserver.observe(wardrobe, { childList: true, subtree: true });
+    // Once the server-rendered list has items, provider cards and profile
+    // refreshes only replace direct wardrobe children. Avoid observing every
+    // thumbnail/canvas mutation for the remainder of the page lifetime.
+    const waitingForItems = nativeSections.some(section => !getCapeItems(getCapeCollection(section)).length);
+    capeOrderObserver.observe(wardrobe, { childList: true, subtree: waitingForItems });
   };
 
   const queueCapeOrderReconcile = () => {
@@ -1760,12 +1763,12 @@ window.addEventListener("superstorage-ready", async () => {
 
     const skinEntrySelector = '[data-skin-tabs] .skin-grid .skin-2d.skin-button, [data-profile-part="wardrobe"] [data-gallery="worn"] a[data-preview="skin"]';
     const skinFaceSelector = '[data-skin-tabs] .skin-grid .skin-2d.skin-button, [data-profile-part="wardrobe"] [data-gallery="worn"] a[data-preview="skin"] canvas';
-    waitFor(() => document.querySelectorAll(skinEntrySelector).length > 1, () => {
-      setTimeout(createStealBtn);
+    const secondSkinEntrySelector = '[data-skin-tabs] .skin-grid .skin-2d.skin-button:nth-child(n+2), [data-profile-part="wardrobe"] [data-gallery="worn"] a[data-preview="skin"]:nth-child(n+2)';
+    waitForSelector(skinEntrySelector, createStealBtn);
+    waitForSelector(secondSkinEntrySelector, () => {
 
       var skins = [...document.querySelectorAll(skinEntrySelector)]
-      var hasMultipleSkins = skins.length > 1;
-      if (hasMultipleSkins) {
+      if (skins.length > 1) {
         const skinsContainer = skins[0].closest('.skin-grid, [data-gallery="worn"]');
         const skinsCard = skinsContainer?.closest('.card[data-skin-tabs], .card, section.gallery');
         const skinsTitle = skinsCard?.querySelector(':scope > .card-header, :scope > .gallery-header');
@@ -1920,6 +1923,7 @@ window.addEventListener("superstorage-ready", async () => {
       skinViewer.animation.headBobbing = false;
 
       window.skinViewer = skinViewer;
+      suspendViewerWhenHidden(skinViewer, skinContainer);
 
       // NameMC's Refresh module preserves a viewer only when the existing
       // <skin-viewer> exposes refreshOutfit(). The native implementation is
