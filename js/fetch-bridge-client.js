@@ -31,6 +31,12 @@
     }, { once: true });
 
     (document.head || document.documentElement).append(request);
-    request.dispatchEvent(new Event('nmce:fetch-json'));
+    // The privileged listener lives on `document`, not on this temporary
+    // request element. This event must bubble or the content-script bridge
+    // never sees it and every request waits for the timeout.
+    request.dispatchEvent(new Event('nmce:fetch-json', {
+      bubbles: true,
+      composed: true
+    }));
   });
 })();

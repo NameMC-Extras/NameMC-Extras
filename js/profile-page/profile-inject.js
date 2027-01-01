@@ -707,6 +707,10 @@ window.addEventListener("superstorage-ready", async () => {
   };
 
   const bindCapeCollection = section => {
+    // Ordering is a preference for NameMC's official Java cape collection.
+    // Provider cards (Bedrock, MinecraftCapes, etc.) keep their own ordering
+    // and controls.
+    if (section.hasAttribute('data-nmce-cape-card')) return;
     const collection = getCapeCollection(section);
     const items = getCapeItems(collection);
     if (!collection || !items.length || capeCollectionKey(section) !== 'native:java') return;
@@ -742,7 +746,7 @@ window.addEventListener("superstorage-ready", async () => {
     const wardrobe = document.querySelector('[data-profile-part="wardrobe"], .col-md-auto.order-md-1');
     if (!wardrobe) return;
     [...wardrobe.children]
-      .filter(child => child.matches('section.capes:not(:has(form[action*="optifine.net"])), [data-nmce-cape-card]'))
+      .filter(child => child.matches('section.capes:not([data-nmce-cape-card]):not(:has(form[action*="optifine.net"]))'))
       .forEach(bindCapeCollection);
     capeOrderObserver?.disconnect();
     capeOrderObserver = new MutationObserver(queueCapeOrderReconcile);
@@ -779,6 +783,13 @@ window.addEventListener("superstorage-ready", async () => {
    * @param {boolean} showAmount
    * @param {string} redirect
    */
+  const copyAstroScopeAttributes = (source, target) => {
+    if (!source || !target) return;
+    [...source.attributes]
+      .filter(attribute => attribute.name.startsWith('data-astro-cid-'))
+      .forEach(attribute => target.setAttribute(attribute.name, attribute.value));
+  };
+
   function createCapeCard(capes, title, callback = () => {}, showAmount = false, redirect = null) {
     const [firstWord, ...rest] = title.split(" ");
     const cardId = title.toLowerCase().replace(/\s+/g, "-");
@@ -799,9 +810,24 @@ window.addEventListener("superstorage-ready", async () => {
   `;
 
     const cardBody = cardDiv.querySelector(".cape-list");
+    const nativeCard = document.querySelector('[data-profile-part="wardrobe"] > section.capes:not([data-nmce-cape-card])');
+    const nativeHeading = nativeCard?.querySelector(':scope > h2');
+    const nativeList = nativeCard?.querySelector(':scope > .cape-list');
+    const nativeItem = nativeList?.querySelector(':scope > a');
+
+    // Astro scopes the native cape layout with generated data attributes. Copy
+    // the live attributes instead of maintaining a second approximation of its
+    // spacing, so injected providers always follow the same layout after a
+    // NameMC stylesheet update.
+    if (nativeCard && nativeHeading && nativeList && nativeItem) {
+      copyAstroScopeAttributes(nativeCard, cardDiv);
+      copyAstroScopeAttributes(nativeHeading, cardDiv.querySelector(':scope > h2'));
+      copyAstroScopeAttributes(nativeList, cardBody);
+      cardDiv.dataset.nmceNativeCapeScope = '';
+    }
 
     capes.forEach(cape => {
-      createCape(cape.src, cardBody, cape.name, cape.description, cape.redirect ?? cape, cape.onJava, cape.missing);
+      createCape(cape.src, cardBody, cape.name, cape.description, cape.redirect ?? cape, cape.onJava, cape.missing, nativeItem);
     });
 
     injectedCapeCards.set(cardId, cardDiv);
@@ -819,8 +845,9 @@ window.addEventListener("superstorage-ready", async () => {
    * @param {string} redirect
    * @param {boolean} onJava
    * @param {boolean} missing
+   * @param {HTMLElement|null} nativeItem
    */
-  function createCape(src, parent, name = "", description = "", redirect = "", onJava = false, missing = false) {
+  function createCape(src, parent, name = "", description = "", redirect = "", onJava = false, missing = false, nativeItem = null) {
     const canvas = document.createElement("canvas");
     canvas.className = "cape-2d align-top skin-button";
     if (missing) canvas.classList.add("cape-missing");
@@ -859,6 +886,11 @@ window.addEventListener("superstorage-ready", async () => {
     link.dataset.toggle = "tooltip";
     link.dataset.html = "true";
     if (name) link.title = name;
+
+    if (nativeItem) {
+      copyAstroScopeAttributes(nativeItem, link);
+      copyAstroScopeAttributes(nativeItem.querySelector(':scope > img, :scope > canvas'), canvas);
+    }
 
     link.appendChild(canvas);
     parent.appendChild(link);
@@ -1663,53 +1695,67 @@ window.addEventListener("superstorage-ready", async () => {
     });
 
     // BEDROCK CAPES CONTAINER
-    if (enableBedrockCapes && window.nmceFetch) {
-      if (bedrockOnly) document.documentElement.style.setProperty("--bedrock-only", "none");
+    if (enableBedrockCapes) {
+      document.documentElement.classList.toggle('nmce-bedrock-only', bedrockOnly);
 
-      window.nmceFetch(`https://bedrockviewer.com/api/v1/users/java/${uuid}`)
-        .then(res => res.json())
-        .then(data => {
-          if (!data.verified) return;
+      // fetch-bridge-client.js and this file are separate page-world scripts.
+      // On a fast profile render this callback can run before the bridge has
+      // finished loading; a one-time `window.nmceFetch` check therefore skipped
+      // Bedrock capes for the entire page. Wait for the bridge instead.
+      waitFor(() => typeof window.nmceFetch === 'function', () => {
+        window.nmceFetch(`https://bedrockviewer.com/api/v1/users/java/${uuid}`)
+          .then(response => {
+            if (!response.ok) throw new Error(`Bedrock Viewer request failed: ${response.status}`);
+            return response.json();
+          })
+          .then(data => {
+            if (!data?.verified || !Array.isArray(data.capes)) return;
 
-          data.capes.sort((a, b) => b.user_count - a.user_count);
+            data.capes.sort((a, b) => b.user_count - a.user_count);
 
-          waitForSupabase(({ java_capes = [], bedrock_capes = [] }) => {
-            const javaHashes = [...document.querySelectorAll(".cape-2d[data-cape], [data-profile-part=\"wardrobe\"] [data-preview=\"cape\"][data-hash]")]
-              .map(el => el.dataset.cape || el.dataset.hash);
-            const javaCapes = java_capes.filter(cape => javaHashes.includes(cape.namemc_cape_hash)).map(cape => cape.bedrock_equivalent);
-            const bedrockIds = data.capes.map(cape => cape.id);
-            const missingCapes = bedrock_capes.filter(cape => javaCapes.includes(cape.id) && !bedrockIds.includes(cape.id));
+            waitForSupabase(({ java_capes = [], bedrock_capes = [] }) => {
+              const javaHashes = [...document.querySelectorAll(".cape-2d[data-cape], [data-profile-part=\"wardrobe\"] [data-preview=\"cape\"][data-hash]")]
+                .map(el => el.dataset.cape || el.dataset.hash);
+              const javaCapes = java_capes.filter(cape => javaHashes.includes(cape.namemc_cape_hash)).map(cape => cape.bedrock_equivalent);
+              const bedrockIds = data.capes.map(cape => cape.id);
+              const missingCapes = bedrock_capes.filter(cape => javaCapes.includes(cape.id) && !bedrockIds.includes(cape.id));
 
-            const createTemplate = (cape, name, missing) => new CapeTemplate("data:image/png;base64," + cape.image_data, name, cape.description, "/cape/bedrock/" + cape.id, javaCapes.includes(cape.id), missing);
-            const capeTemplates = [
-              ...data.capes.map(cape => createTemplate(cape, cape.name, false)),
-              ...missingCapes.map(cape => createTemplate(cape, `${cape.name} (Java only)`, true))
-            ];
+              const createTemplate = (cape, name, missing) => new CapeTemplate("data:image/png;base64," + cape.image_data, name, cape.description, "/cape/bedrock/" + cape.id, javaCapes.includes(cape.id), missing);
+              const capeTemplates = [
+                ...data.capes.map(cape => createTemplate(cape, cape.name, false)),
+                ...missingCapes.map(cape => createTemplate(cape, `${cape.name} (Java only)`, true))
+              ];
 
-            const cardHeader = document.querySelector(".card:has(.cape-2d[data-cape]) .card-header, [data-profile-part=\"wardrobe\"] section.capes > h2");
-            if (cardHeader) cardHeader.innerHTML = "Java " + cardHeader.innerText;
-
-            createCapeCard(capeTemplates, "Bedrock Capes", (card) => {
-              if (!card.querySelector("a[href*='/bedrock/']:not([data-on-java])")) {
-                document.documentElement.style.setProperty("--bedrock-only", "contents");
-                return;
+              const cardHeader = document.querySelector(".card:has(.cape-2d[data-cape]) .card-header, [data-profile-part=\"wardrobe\"] section.capes > h2");
+              if (cardHeader && !cardHeader.textContent.trim().startsWith('Java ')) {
+                cardHeader.prepend(document.createTextNode('Java '));
               }
 
-              const bedrockBtn = document.createElement("a");
-              bedrockBtn.href = "javascript:void(0)";
-              bedrockBtn.className = "color-inherit";
-              bedrockBtn.title = "Bedrock Only Capes";
-              bedrockBtn.innerHTML = `<i class="fas fa-fw ${bedrockOnly ? "fa-eye" : "fa-eye-slash"}"></i>`;
-              bedrockBtn.onclick = () => {
-                bedrockOnly = !bedrockOnly;
-                superStorage.setItem("bedrockOnly", String(bedrockOnly));
-                document.documentElement.style.setProperty("--bedrock-only", bedrockOnly ? "none" : "contents");
-                bedrockBtn.firstChild.className = `fas fa-fw ${bedrockOnly ? "fa-eye" : "fa-eye-slash"}`;
-              };
-              card.querySelector(".nmce-header-controls")?.append(bedrockBtn);
-            }, true);
-          });
-        }).catch(() => { });
+              createCapeCard(capeTemplates, "Bedrock Capes", (card) => {
+                if (!card.querySelector("a[href*='/bedrock/']:not([data-on-java])")) {
+                  // Do not leave the card empty when this profile has no capes
+                  // exclusive to Bedrock.
+                  document.documentElement.classList.remove('nmce-bedrock-only');
+                  return;
+                }
+
+                const bedrockBtn = document.createElement("a");
+                bedrockBtn.href = "javascript:void(0)";
+                bedrockBtn.className = "color-inherit";
+                bedrockBtn.title = "Bedrock Only Capes";
+                bedrockBtn.innerHTML = `<i class="fas fa-fw ${bedrockOnly ? "fa-eye" : "fa-eye-slash"}"></i>`;
+                bedrockBtn.onclick = () => {
+                  bedrockOnly = !bedrockOnly;
+                  superStorage.setItem("bedrockOnly", String(bedrockOnly));
+                  document.documentElement.classList.toggle('nmce-bedrock-only', bedrockOnly);
+                  bedrockBtn.firstChild.className = `fas fa-fw ${bedrockOnly ? "fa-eye" : "fa-eye-slash"}`;
+                };
+                card.querySelector(".nmce-header-controls")?.append(bedrockBtn);
+              }, true);
+            });
+          })
+          .catch(() => { });
+      });
     }
 
     const skinEntrySelector = '[data-skin-tabs] .skin-grid .skin-2d.skin-button, [data-profile-part="wardrobe"] [data-gallery="worn"] a[data-preview="skin"]';

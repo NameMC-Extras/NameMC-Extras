@@ -8,7 +8,12 @@
     ]);
     document.addEventListener('nmce:fetch-json', async event => {
         const request = event.target;
-        if (!(request instanceof HTMLMetaElement) || !request.dataset.nmceFetchRequest) return;
+        // The request node was created in the page world. Avoid `instanceof`
+        // here because Firefox can expose it through a different realm/Xray
+        // wrapper, causing a valid HTMLMetaElement to fail the check.
+        if (request?.nodeType !== Node.ELEMENT_NODE
+            || request.localName !== 'meta'
+            || !request.dataset?.nmceFetchRequest) return;
 
         let url;
         try {

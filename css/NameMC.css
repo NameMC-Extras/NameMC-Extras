@@ -4,7 +4,6 @@ html {
     --following: block;
     --optifine: block;
     --locatorbar: block;
-    --bedrock-only: contents;
 }
 
 html.nmce-custom-page body main {
@@ -379,7 +378,7 @@ html[data-theme] .profile-title .relation-buttons > .nmce-profile-pin {
     font: inherit;
     line-height: 1;
     color: var(--ink);
-    background: var(--tile, transparent);
+    background: transparent;
     border: 1px solid var(--field-border, var(--line));
     border-radius: var(--radius, .5rem);
     cursor: pointer;
@@ -494,8 +493,10 @@ main article.profile section.locator {
     display: none !important;
 }
 
-[data-on-java] {
-    display: var(--bedrock-only);
+/* Filter the Bedrock card down to capes that are not also available on Java.
+   When the filter is off, leave display entirely to NameMC's native cape CSS. */
+html.nmce-bedrock-only #bedrock-capes [data-on-java] {
+    display: none !important;
 }
 
 .btn:has(i):not(.dropdown-item) {
@@ -1216,7 +1217,7 @@ html[data-theme] .nmce-cape-order-list > a[data-hash] {
     color: inherit;
     background: transparent;
     border: 0;
-    border-radius: 0;
+    border-radius: var(--radius-sm, var(--radius, .25rem));
     cursor: grab;
     touch-action: none;
     user-select: none;
@@ -1227,6 +1228,7 @@ html[data-theme] .nmce-cape-order-list > a[data-hash] > canvas {
     display: block;
     width: 40px;
     height: 64px;
+    border-radius: calc(var(--radius-sm, .25rem) / 2);
     image-rendering: pixelated;
     pointer-events: none;
     -webkit-user-drag: none;
@@ -1275,10 +1277,10 @@ html[data-theme] .classic-card > .nmce-tools-header .nmce-header-controls {
     font-weight: 400;
 }
 
-/* Extension cape providers use the same semantic structure as Profile.astro.
-   Astro's generated scope attribute cannot be added to injected nodes, so
-   mirror only the native cape-list geometry here. */
-html[data-theme] [data-profile-part="wardrobe"] section.capes[data-nmce-cape-card] > .nmce-injected-cape-list {
+/* Provider cards normally copy Profile.astro's live generated scope attributes
+   and are styled by NameMC itself. Keep this geometry only as a fallback for a
+   profile with no native cape section available to use as a template. */
+html[data-theme] [data-profile-part="wardrobe"] section.capes[data-nmce-cape-card]:not([data-nmce-native-cape-scope]) > .nmce-injected-cape-list {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
@@ -1288,7 +1290,7 @@ html[data-theme] [data-profile-part="wardrobe"] section.capes[data-nmce-cape-car
     padding: 0;
 }
 
-html[data-theme] .nmce-injected-cape-list > a {
+html[data-theme] section.capes[data-nmce-cape-card]:not([data-nmce-native-cape-scope]) .nmce-injected-cape-list > a {
     box-sizing: content-box;
     display: grid;
     place-items: center;
@@ -1303,13 +1305,13 @@ html[data-theme] .nmce-injected-cape-list > a {
     color: inherit;
 }
 
-html[data-theme] .nmce-injected-cape-list > a:is(:hover, :focus-visible) {
+html[data-theme] section.capes[data-nmce-cape-card]:not([data-nmce-native-cape-scope]) .nmce-injected-cape-list > a:is(:hover, :focus-visible) {
     background-color: var(--soft);
     border-color: var(--line);
     text-decoration: none;
 }
 
-html[data-theme] .nmce-injected-cape-list > a:is(.wearing, .skin-button-selected) {
+html[data-theme] section.capes[data-nmce-cape-card]:not([data-nmce-native-cape-scope]) .nmce-injected-cape-list > a:is(.wearing, .skin-button-selected) {
     border-color: var(--primary);
     box-shadow: 0 0 0 1px var(--primary);
 }
