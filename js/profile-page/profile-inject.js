@@ -188,7 +188,9 @@ const getProfileFaceImage = src => {
   if (image) return image;
 
   image = new Image();
+  image.crossOrigin = 'anonymous';
   image.decoding = 'async';
+  image.fetchPriority = 'high';
   image.src = src;
   profileFaceImages.set(src, image);
   return image;
@@ -201,21 +203,48 @@ const paintProfileFace = canvas => {
   if (!src) return;
   canvas.dataset.nmceFacePaintBound = 'true';
 
-  const image = getProfileFaceImage(src);
-  const paint = () => {
-    if (!canvas.isConnected || !image.naturalWidth) return;
-    const context = canvas.getContext('2d');
-    if (!context) return;
-    context.imageSmoothingEnabled = false;
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  };
+  const skinLink = canvas.closest('a[data-preview="skin"]');
+  if (!skinLink) return;
+  const textureSrc = skinLink.dataset.src;
+  const imageSrc = textureSrc || src;
+  const image = getProfileFaceImage(imageSrc);
 
-  if (image.complete && image.naturalWidth) paint();
-  else {
-    image.addEventListener('load', paint, { once: true });
-    image.addEventListener('error', () => profileFaceImages.delete(src), { once: true });
-  }
+  // Keep NameMC's canvas in place so its layout and event handling remain
+  // intact, but display our locally composited face above it. The raw texture is
+  // already preloaded by NameMC, so this avoids waiting for the separate face
+  // endpoint while still preventing a frame without the hat layer.
+  const preview = document.createElement('canvas');
+  preview.className = 'nmce-fast-skin-face';
+  preview.width = canvas.width || 32;
+  preview.height = canvas.height || 32;
+  preview.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;image-rendering:pixelated;';
+  skinLink.style.position = 'relative';
+  canvas.style.visibility = 'hidden';
+  canvas.insertAdjacentElement('afterend', preview);
+
+  const reveal = () => {
+    if (!preview.isConnected || !image.naturalWidth) return;
+    const context = preview.getContext('2d');
+    if (!context) return;
+    const scale = image.naturalWidth / 64;
+    context.imageSmoothingEnabled = false;
+    context.clearRect(0, 0, preview.width, preview.height);
+    context.drawImage(image, 8 * scale, 8 * scale, 8 * scale, 8 * scale, 0, 0, preview.width, preview.height);
+    // The second head layer occupies the same-sized region at x=40. Drawing it
+    // afterward preserves transparency and exactly matches Minecraft's model.
+    context.drawImage(image, 40 * scale, 8 * scale, 8 * scale, 8 * scale, 0, 0, preview.width, preview.height);
+    preview.hidden = false;
+  };
+  preview.hidden = !(image.complete && image.naturalWidth);
+  if (!preview.hidden) reveal();
+  else image.addEventListener('load', reveal, { once: true });
+
+  const restoreCanvas = () => {
+    profileFaceImages.delete(imageSrc);
+    preview.remove();
+    canvas.style.removeProperty('visibility');
+  };
+  image.addEventListener('error', restoreCanvas, { once: true });
 };
 
 watchSelector(
