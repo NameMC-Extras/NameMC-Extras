@@ -1,4 +1,3 @@
-console.log("Creating custom cape page...");
 
 const waitForSelector = (
   selector,
@@ -81,6 +80,31 @@ const waitForCape = function (callback) {
   }
 };
 
+const renderDescription = (container, value) => {
+  const text = String(value ?? "Awarded for something pretty cool this person did... I think?\nNo description available, contact a NameMC Extras developer!");
+  const linkPattern = /\[([^\]]+)]\(([^)]+)\)/g;
+  let cursor = 0;
+
+  container.replaceChildren();
+  for (const match of text.matchAll(linkPattern)) {
+    container.append(document.createTextNode(text.slice(cursor, match.index)));
+    try {
+      const url = new URL(match[2], location.origin);
+      if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Unsupported URL scheme');
+      const link = document.createElement('a');
+      link.href = url.href;
+      link.textContent = match[1];
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      container.append(link);
+    } catch {
+      container.append(document.createTextNode(match[0]));
+    }
+    cursor = match.index + match[0].length;
+  }
+  container.append(document.createTextNode(text.slice(cursor)));
+};
+
 const downloadCape = () => {
   var a = document.createElement("a");
   a.href = skinViewer.capeCanvas.toDataURL();
@@ -96,12 +120,16 @@ window.addEventListener("superstorage-ready", async () => {
 
   const categoryId = location.pathname.split("/")[2];
   const capeId = location.pathname.split("/")[3];
-  var paused = (localStorage.getItem("animate") === "false");
+  const nativeAnimatePreference = localStorage.getItem('namemc_animate');
+  var paused = nativeAnimatePreference !== null
+    ? nativeAnimatePreference !== 'true'
+    : localStorage.getItem("animate") === "false";
+  var hideElytra = (superStorage.getItem("hideElytra") ?? "true") === "false";
   var hideSkinStealer = superStorage.getItem("hideSkinStealer") === "false";
 
-  waitForFunc("animateSkin", () => {
-    window.animateSkin = () => { }
-  });
+  if (!document.documentElement.hasAttribute('data-theme')) {
+    waitForFunc("animateSkin", () => { window.animateSkin = () => { }; });
+  }
 
 
   const fixPauseBtn = () => {
@@ -115,6 +143,9 @@ window.addEventListener("superstorage-ready", async () => {
         pauseIcon.classList.remove('fa-play');
         pauseIcon.classList.add('fa-pause');
       }
+      pauseBtn.setAttribute('aria-pressed', String(!paused));
+      pauseBtn.title = paused ? 'Play' : 'Pause';
+      pauseBtn.setAttribute('aria-label', pauseBtn.title);
       pauseBtn.setAttribute('onclick', '');
       pauseBtn.onclick = () => {
         if (!paused) {
@@ -126,11 +157,31 @@ window.addEventListener("superstorage-ready", async () => {
           pauseIcon.classList.remove('fa-play');
           pauseIcon.classList.add('fa-pause');
         }
+        pauseBtn.setAttribute('aria-pressed', String(!paused));
+        pauseBtn.title = paused ? 'Play' : 'Pause';
+        pauseBtn.setAttribute('aria-label', pauseBtn.title);
         localStorage.setItem("animate", !paused);
+        localStorage.setItem('namemc_animate', String(!paused));
         skinViewer.animation.paused = paused;
       }
     })
   }
+
+  const connectElytraButton = (viewer) => {
+    const button = document.querySelector('#elytra-btn');
+    if (!button) return;
+
+    let elytraOn = false;
+    button.hidden = hideElytra;
+    button.addEventListener('click', event => {
+      event.preventDefault();
+      elytraOn = !elytraOn;
+      viewer.playerObject.backEquipment = elytraOn ? 'elytra' : 'cape';
+      button.title = elytraOn ? 'No Elytra' : 'Elytra';
+      button.setAttribute('aria-label', button.title);
+      button.setAttribute('aria-pressed', String(elytraOn));
+    });
+  };
 
   const fixStealBtn = () => {
     if (!hideSkinStealer) {
@@ -174,7 +225,6 @@ window.addEventListener("superstorage-ready", async () => {
    */
 
   async function loadPage() {
-    console.log("Loading page!")
 
     // get cape and update page title
     let capeCategory;
@@ -194,13 +244,15 @@ window.addEventListener("superstorage-ready", async () => {
     }
     if (!cape) return;
     const isBedrock = categoryId === "bedrock";
+    const wearerCount = Number(cape.user_count ?? capeOwners.length) || 0;
+    const formattedWearerCount = new Intl.NumberFormat(document.documentElement.lang).format(wearerCount);
     document.title = `${cape.name} | ${capeCategory} Cape | NameMC Extras`
     // update page
     var capeRange = document.createRange();
     var capeHTML = capeRange.createContextualFragment(`
     ${(() => {
         var titleEl = document.createElement("h1");
-        titleEl.classList.add("text-center");
+        titleEl.classList.add("nmce-cape-title");
         titleEl.translate = "no";
         titleEl.textContent = `
       ${cape.name} 
@@ -215,86 +267,46 @@ window.addEventListener("superstorage-ready", async () => {
         return titleEl.outerHTML;
       })()}
     <hr class="mt-0">
-    <div class="row justify-content-center">
-      <div class="col-md-6">
-        <div class="card mb-3">
-          <div class="card-body position-relative text-center p-0 checkered animation-paused">
+    <article class="nmce-cape-layout">
+      <div class="nmce-cape-primary">
+        <section class="classic-card nmce-viewer-card mb-3">
+          <div class="viewer nmce-viewer-stage animation-paused">
             <canvas class="drop-shadow auto-size align-top" width="240" height="360" style="touch-action: none; width: 240px; height: 360px;"></canvas>
-            <button id="play-pause-btn" class="btn btn-secondary position-absolute top-0 end-0 m-2 p-0" style="width:36px;height:36px;">
-              <i class="fas fa-play"></i>
-            </button>
-            <button id="download-btn" class="btn btn-secondary position-absolute top-0 end-0 m-2 p-0" style="width:36px;height:36px;margin-top:50px!important;" title="Download Cape">
-              <i class="fas fa-download"></i>
-            </button>
-            ${(capeCategory !== "Bedrock" && !hideSkinStealer) ? `
-              <button id="steal-btn" class="btn btn-secondary position-absolute top-0 end-0 m-2 p-0" style="width:36px;height:36px;margin-top:92.5px!important;" title="Steal Cape">
-                <i class="fas fa-user-secret"></i>
-              </button>  
-            ` : ""}
-            <h5 class="position-absolute bottom-0 end-0 m-1 text-muted">${cape.user_count || capeOwners.length}★</h5>
-          </div>
-        </div>
-        <div class="card mb-3">
-          <div class="d-flex flex-column" style="max-height: 25rem">
-            <div class="card-header py-1">
-              <strong>Description</strong>
+            <span class="count" title="Profiles">${formattedWearerCount}<i class="fa-sharp fa-solid fa-star" data-count-icon="true" aria-hidden="true"></i></span>
+            <div class="nmce-viewer-controls controls">
+              <button id="play-pause-btn" class="btn btn-secondary" title="Play" aria-label="Play"><i class="fas fa-play"></i></button>
+              <button id="elytra-btn" class="btn btn-secondary" data-elytra="true" title="Elytra" aria-label="Elytra" aria-pressed="false"${hideElytra ? ' hidden' : ''}><svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 2 9 3Q12 6 11 14L9 22 2 20Q0 17 1 12ZM21 2 15 3Q12 6 13 14L15 22 22 20Q24 17 23 12Z"></path></svg></button>
+              <button id="download-btn" class="btn btn-secondary" title="Download Cape" aria-label="Download Cape"><i class="fas fa-download"></i></button>
+              ${(capeCategory !== "Bedrock" && !hideSkinStealer) ? `<button id="steal-btn" class="btn btn-secondary" title="Steal Cape" aria-label="Steal Cape"><i class="fas fa-user-secret"></i></button>` : ""}
             </div>
-            <div class="card-body py-2" id="description"></div>
           </div>
-        </div>
+        </section>
+        <section class="classic-card nmce-detail-card mb-3">
+          <h2>Description</h2>
+          <div class="nmce-card-body" id="description"></div>
+        </section>
       </div>
-        <div class="col-md-6">
-          <div class="card mb-3">
-            <div class="d-flex flex-column" style="max-height: 25rem">
-              <div class="card-header py-1"><strong>${isBedrock ? 'Java ' : ''}Profiles (${isBedrock ? capeOwners.filter(a => a.java_uuid).length : capeOwners.length})</strong></div>
-              <div class="card-body player-list py-2"><div class="col-auto saving text-center"><span>•</span><span>•</span><span>•</span></div>
-              </div>
-            </div>
-          </div>
-          ${isBedrock && capeOwners.filter(a => !a.java_uuid).length ? `<div class="card mb-3">
-            <div class="d-flex flex-column" style="max-height: 25rem">
-              <div class="card-header py-1"><strong>Bedrock Profiles (${capeOwners.filter(a => !a.java_uuid).length})</strong></div>
-              <div class="card-body player-list py-2" id="bedrockList"><div class="col-auto saving text-center"><span>•</span><span>•</span><span>•</span></div>
-              </div>
-            </div>
-          </div>` : ''}
-        </div>
-    </div>
+      <div class="nmce-cape-secondary">
+        <section class="classic-card nmce-detail-card nmce-profile-list-card mb-3">
+          <h2>${isBedrock ? 'Java ' : ''}Profiles (${isBedrock ? capeOwners.filter(a => a.java_uuid).length : capeOwners.length})</h2>
+          <div class="nmce-card-body player-list names"><div class="col-auto saving text-center"><span>•</span><span>•</span><span>•</span></div></div>
+        </section>
+        ${isBedrock && capeOwners.filter(a => !a.java_uuid).length ? `<section class="classic-card nmce-detail-card nmce-profile-list-card mb-3">
+          <h2>Bedrock Profiles (${capeOwners.filter(a => !a.java_uuid).length})</h2>
+          <div class="nmce-card-body player-list names" id="bedrockList"><div class="col-auto saving text-center"><span>•</span><span>•</span><span>•</span></div></div>
+        </section>` : ''}
+      </div>
+    </article>
   `);
 
     waitForSelector("main", async (mainDiv) => {
       mainDiv.append(capeHTML);
 
-      var descText = cape.description.toString() ?? "Awarded for something pretty cool this person did... I think?\nNo description available, contact a NameMC Extras developer!";
-      var hasMdLink = /^(?=.*\[)(?=.*\])(?=.*\()(?=.*\)).*$/.test(descText);
-
-      description.innerHTML = descText;
-
-      if (hasMdLink) {
-        var textAreaTag = document.createElement("textarea");
-        textAreaTag.textContent = descText;
-        descText = textAreaTag.innerHTML.replace(/(?:\r\n|\r|\n)/g, '<br>');
-
-        var elements = descText.match(/\[.*?\)/g);
-        if (elements && elements.length > 0) {
-          for (el of elements) {
-            let text = el.match(/\[(.*?)\]/)[1];
-            let url = el.match(/\((.*?)\)/)[1];
-            let aTag = document.createElement("a");
-            let urlHref = new URL(url);
-            urlHref.protocol = "https:";
-            aTag.href = urlHref;
-            aTag.textContent = text;
-            aTag.target = '_blank';
-            descText = descText.replace(el, aTag.outerHTML)
-          }
-        }
-
-        description.innerHTML = descText;
-      }
+      const description = mainDiv.querySelector('#description');
+      if (description) renderDescription(description, cape.description);
 
       // Add the graph card to the left column using functions from graph-utils.js
-      const leftColumn = document.querySelector('.col-md-6');
+      const leftColumn = document.querySelector('.nmce-cape-primary');
       if (leftColumn && window.createUsageGraphCard) {
         const graphCard = window.createUsageGraphCard(capeId);
         leftColumn.appendChild(graphCard);
@@ -381,6 +393,8 @@ window.addEventListener("superstorage-ready", async () => {
           cape: capeURL,
           preserveDrawingBuffer: true
         });
+
+        connectElytraButton(skinViewer);
 
         skinViewer.controls.enableRotate = true;
         skinViewer.controls.enableZoom = false;

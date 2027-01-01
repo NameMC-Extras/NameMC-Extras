@@ -1,3 +1,5 @@
-.alert-warning {
-    display: none
+/* Hide only NameMC's placeholder 404 while an extension-owned page is built. */
+html.nmce-custom-page main > .alert-warning,
+html.nmce-custom-page main > [data-notice="warning"] {
+    display: none;
 }

@@ -17,16 +17,16 @@
 }
 
 /* Theme integration */
-.customTheme .announcement-banner {
+:is(.customTheme, .customThemeAstro) .announcement-banner {
   border: none;
-  color: var(--bs-body-color);
+  color: var(--ink, var(--bs-body-color));
 }
 
-.customTheme[data-bs-theme=light] .announcement-banner {
+:is(.customTheme, .customThemeAstro)[data-bs-theme=light] .announcement-banner {
   background-color: rgba(0, 0, 0, 0.05);
 }
 
-.customTheme[data-bs-theme=dark] .announcement-banner {
+:is(.customTheme, .customThemeAstro)[data-bs-theme=dark] .announcement-banner {
   background-color: rgba(0, 0, 0, 0.2);
 }
 
@@ -45,7 +45,7 @@
   padding: 0;
   font-size: 1.1rem;
   opacity: 0.7;
-  color: var(--bs-body-color);
+  color: var(--ink, var(--bs-body-color));
   transition: opacity 0.2s;
   display: flex;
   align-items: center;
@@ -67,4 +67,4 @@
 
 body.has-announcement {
   margin-top: 0;
-} 
+}

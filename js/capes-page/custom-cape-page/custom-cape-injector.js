@@ -1,3 +1,4 @@
+document.documentElement.classList.add('nmce-custom-page');
 // Helper: inject a page-context script.
 // `ordered` scripts download in parallel but execute in insertion order
 // (graph-utils must run before the inject script, which calls its globals).

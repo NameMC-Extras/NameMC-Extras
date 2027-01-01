@@ -1,4 +1,3 @@
-console.log("Injecting skin page...");
 
 /*
  * HELPERS
@@ -50,14 +49,84 @@ const waitForFunc = function (func, callback) {
 };
 
 window.addEventListener("superstorage-ready", async () => {
+  const nativeAnimatePreference = localStorage.getItem('namemc_animate');
+  let paused = nativeAnimatePreference !== null
+    ? nativeAnimatePreference !== 'true'
+    : localStorage.getItem('animate') === 'false';
   /*
    * UNIVERSAL VARIABLES
    */
   const hideSkinStealer = superStorage.getItem("hideSkinStealer") === "false";
 
   const removeCapeOnlyControls = () => {
-    waitForSelector('#elytra-btn', (elytraBtn) => {
+    waitForSelector('#elytra-btn, skin-viewer [data-elytra]', (elytraBtn) => {
       elytraBtn.remove();
+    });
+  };
+
+  const mountExtrasViewer = () => {
+    waitForSelector('.skin-3d, skin-viewer canvas', oldCanvas => {
+      waitForFunc('skinview3d', () => {
+        if (document.getElementById('skin_container')) return;
+        const skinHash = oldCanvas.dataset.skinHash || oldCanvas.dataset.id;
+        const texture = oldCanvas.dataset.texture
+          || (skinHash ? `https://s.namemc.com/i/${skinHash}.png` : null);
+        if (!texture) return;
+
+        const model = oldCanvas.dataset.modelType || oldCanvas.dataset.model || 'classic';
+        const canvas = document.createElement('canvas');
+        canvas.id = 'skin_container';
+        canvas.className = 'drop-shadow auto-size align-top';
+        canvas.dataset.skinUrl = texture;
+        canvas.dataset.modelType = model;
+        oldCanvas.replaceWith(canvas);
+
+        const viewer = new skinview3d.SkinViewer({
+          canvas,
+          width: 276,
+          height: 368,
+          skin: texture,
+          preserveDrawingBuffer: true
+        });
+        viewer.controls.enableRotate = true;
+        viewer.controls.enableZoom = false;
+        viewer.controls.enablePan = false;
+        viewer.animation = new skinview3d.WalkingAnimation();
+        viewer.animation.speed = .5;
+        viewer.animation.headBobbing = false;
+        viewer.animation.paused = paused;
+        viewer.fov = 38;
+        viewer.camera.position.y = 22;
+        viewer.camera.position.z = 57;
+        viewer.playerWrapper.rotation.y = .53;
+        viewer.globalLight.intensity = .65;
+        viewer.cameraLight.intensity = .38;
+        viewer.cameraLight.position.set(12, 25, 0);
+        viewer.zoom = .86;
+        viewer.loadSkin(texture, { model });
+        window.skinViewer = viewer;
+
+        const play = document.querySelector('skin-viewer [data-play], #play-pause-btn');
+        if (play) {
+          play.hidden = false;
+          play.setAttribute('aria-pressed', String(!paused));
+          play.title = paused ? (play.dataset.play || 'Play') : (play.dataset.pause || 'Pause');
+          play.setAttribute('aria-label', play.title);
+          const initialIcon = play.querySelector('i');
+          if (initialIcon) initialIcon.className = paused ? 'fa-solid fa-play' : 'fa-solid fa-pause';
+          play.onclick = () => {
+            paused = !paused;
+            viewer.animation.paused = paused;
+            play.setAttribute('aria-pressed', String(!paused));
+            play.title = paused ? (play.dataset.play || 'Play') : (play.dataset.pause || 'Pause');
+            play.setAttribute('aria-label', play.title);
+            const icon = play.querySelector('i');
+            if (icon) icon.className = paused ? 'fa-solid fa-play' : 'fa-solid fa-pause';
+            localStorage.setItem('animate', String(!paused));
+            localStorage.setItem('namemc_animate', String(!paused));
+          };
+        }
+      });
     });
   };
 
@@ -68,7 +137,7 @@ window.addEventListener("superstorage-ready", async () => {
   const createStealBtn = () => {
     if (hideSkinStealer) return;
 
-    waitForSelector('a > .fa-arrow-alt-to-bottom', (likeIcon) => {
+    waitForSelector('a > .fa-arrow-alt-to-bottom, skin-viewer .controls [data-play]', (likeIcon) => {
       if (document.getElementById("steal-btn")) return;
 
       const stealBtn = document.createElement('button');
@@ -82,11 +151,15 @@ window.addEventListener("superstorage-ready", async () => {
       stealIcon.className = 'fas fa-user-secret';
       stealBtn.appendChild(stealIcon);
 
-      likeIcon.parentElement.parentElement.before(stealBtn);
+      const viewerControls = likeIcon.closest('skin-viewer .controls');
+      if (viewerControls) viewerControls.append(stealBtn);
+      else likeIcon.parentElement.parentElement.before(stealBtn);
 
-      const skinCanvas = document.querySelector('canvas');
-      const currentSkinId = skinCanvas?.dataset.id;
-      const currentDataModel = skinCanvas?.dataset.model;
+      const skinCanvas = document.querySelector('#skin_container, canvas[data-texture], canvas[data-id]');
+      const currentSkinId = skinCanvas?.dataset.id
+        || skinCanvas?.dataset.skinUrl?.match(/\/([0-9a-f]{16,64})\.png/i)?.[1]
+        || skinCanvas?.dataset.texture?.match(/\/([0-9a-f]{16,64})\.png/i)?.[1];
+      const currentDataModel = skinCanvas?.dataset.modelType || skinCanvas?.dataset.model;
 
       stealBtn.onclick = () => {
         const queryParams = [];
@@ -182,18 +255,24 @@ window.addEventListener("superstorage-ready", async () => {
     `);
     });
 
-    waitForFunc('nmci', () => {
+    const loadHolidayHeads = () => {
       [...document.querySelectorAll('[data-nmce-holiday-tools] [data-head]')].forEach(head => {
         const script = document.createElement("script");
         script.src = "https://s.namemc.com/i/" + head.getAttribute("data-head") + ".js";
         script.defer = true;
         document.head.appendChild(script);
       });
-    });
+    };
+    if (document.documentElement.hasAttribute('data-theme')) {
+      waitForSelector('[data-nmce-holiday-tools] [data-head]', loadHolidayHeads);
+    } else {
+      waitForFunc('nmci', () => waitForSelector('[data-nmce-holiday-tools] [data-head]', loadHolidayHeads));
+    }
   }
 
   addHolidayTools();
   removeCapeOnlyControls();
+  mountExtrasViewer();
   createStealBtn();
 }, { once: true });
 if (typeof superStorage !== "undefined") window.dispatchEvent(new Event("superstorage-ready"));

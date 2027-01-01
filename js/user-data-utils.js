@@ -83,7 +83,7 @@
         }
 
         parseUserProfile(doc, uuid) {
-            const username = doc.querySelector('h1')?.innerText || '';
+            const username = doc.querySelector('[data-profile-part="name"], main h1 bdi, main h1')?.textContent.trim() || '';
 
             const rows = doc.querySelectorAll('.card-body .row');
             let views = null, bio = null, rank = null;
@@ -102,6 +102,18 @@
                 } else if (strongText === 'Rank') {
                     rank = row.querySelector('.namemc-rank')?.textContent.trim() || null;
                 }
+            }
+
+            // Astro profile facts use semantic definition lists instead of
+            // Bootstrap rows. Prefer these values when present.
+            for (const fact of doc.querySelectorAll('section.identity dl > div, [data-profile-part="identity"] dl > div')) {
+                const label = fact.querySelector('dt')?.textContent.trim();
+                const value = fact.querySelector('dd')?.textContent.trim();
+                if (label === 'Views' && value?.includes('/ month')) {
+                    const number = value.replace(/[^\d]/g, '');
+                    views = number ? parseInt(number, 10) : null;
+                } else if (label === 'Bio') bio = value || null;
+                else if (label === 'Rank') rank = value || null;
             }
 
             const information = {};
@@ -124,6 +136,14 @@
                     }
                 }
             }
+            for (const item of doc.querySelectorAll('section.identity [data-service], [data-profile-part="identity"] [data-service]')) {
+                const service = item.dataset.service;
+                if (!service || Object.hasOwn(information, service)) continue;
+                const href = item.getAttribute('href');
+                const popoverId = item.getAttribute('popovertarget');
+                const value = popoverId ? doc.getElementById(popoverId)?.textContent.trim() : null;
+                information[service] = href || value || item.title?.split(' · ').slice(1).join(' · ') || true;
+            }
 
             const parseCount = el => parseInt((el?.textContent.match(/\(([0-9,]+)\)/)?.[1] || '0').replace(/,/g, ''), 10);
             const followingCount = parseCount(doc.querySelector('#following-tab'));
@@ -131,9 +151,9 @@
 
             const skins = [];
             let currentSkin = null;
-            for (const canvas of doc.querySelectorAll('a[href*="/skin/"] canvas.skin-2d')) {
+            for (const canvas of doc.querySelectorAll('a[href*="/skin/"] canvas.skin-2d, a[data-preview="skin"][data-hash] canvas')) {
                 const link = canvas.closest('a');
-                const skinId = canvas.getAttribute('data-id');
+                const skinId = canvas.getAttribute('data-id') || link?.dataset.hash;
                 const skinData = {
                     id: skinId,
                     url: link?.getAttribute('href') || null,
@@ -141,7 +161,7 @@
                     faceUrl: skinId ? `https://s.namemc.com/2d/skin/face.png?id=${skinId}&scale=8` : null
                 };
                 skins.push(skinData);
-                if (canvas.classList.contains('skin-button-selected')) currentSkin = skinData;
+                if (canvas.classList.contains('skin-button-selected') || link?.classList.contains('wearing')) currentSkin = skinData;
             }
 
             const capes = [];
@@ -150,7 +170,7 @@
                 const link = el.closest('a');
                 const capeUrl = link?.getAttribute('href') || null;
                 const capeId = capeUrl?.match(/\/cape\/([^\/]+)/)?.[1] || null;
-                const isSelected = [...el.classList].some(c => c.includes('-selected'));
+                const isSelected = [...el.classList].some(c => c.includes('-selected')) || link?.classList.contains('wearing');
 
                 const capeData = { id: capeId, url: capeUrl, imageUrl: capeId ? `https://s.namemc.com/i/${capeId}.png` : null, isCustom: false };
                 capes.push(capeData);

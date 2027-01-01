@@ -1,11 +1,21 @@
 (async () => {
-    var paused = localStorage.getItem("animate") === "false";
+    const nativeAnimatePreference = localStorage.getItem('namemc_animate');
+    var paused = nativeAnimatePreference !== null
+        ? nativeAnimatePreference !== 'true'
+        : localStorage.getItem("animate") === "false";
     var layer = true;
     var currentCape = null;
     var currentOptifineMode = "steal";
     var officialCapes = {};
     var officialCapesCategoryOrder = [];
     var specialCapes = {};
+    let skinViewer = null;
+    let ofCapeTop = null;
+    let ofCapeBottom = null;
+    let ofText = null;
+    let ofShadow = null;
+    let ofBannerTop = null;
+    let ofBannerBottom = null;
     const UUIDRegex = /([0-9a-f]{8})(?:-|)([0-9a-f]{4})(?:-|)(4[0-9a-f]{3})(?:-|)([89ab][0-9a-f]{3})(?:-|)([0-9a-f]{12})/;
     var model = "auto-detect";
 
@@ -74,13 +84,63 @@
         const btn = document.querySelector("#play-pause-btn");
         const icon = btn.querySelector("i");
         icon.className = paused ? "fas fa-play" : "fas fa-pause";
+        btn.setAttribute('aria-pressed', String(!paused));
+        btn.title = paused ? (btn.dataset.playTitle || 'Play') : (btn.dataset.pauseTitle || 'Pause');
+        btn.setAttribute('aria-label', btn.title);
 
         btn.onclick = () => {
             paused = !paused;
             icon.className = paused ? "fas fa-play" : "fas fa-pause";
+            btn.setAttribute('aria-pressed', String(!paused));
+            btn.title = paused ? (btn.dataset.playTitle || 'Play') : (btn.dataset.pauseTitle || 'Pause');
+            btn.setAttribute('aria-label', btn.title);
             localStorage.setItem("animate", !paused);
+            localStorage.setItem('namemc_animate', String(!paused));
             skinViewer.animation.paused = paused;
         };
+    };
+
+    const connectElytraButton = (viewer) => {
+        const button = document.querySelector('#elytra-btn');
+        if (!button) return;
+
+        const hideElytra = (window.superStorage?.getItem('hideElytra') ?? 'true') === 'false';
+        const loadCape = viewer.loadCape.bind(viewer);
+        let hasCape = false;
+        let elytraOn = false;
+
+        const sync = () => {
+            button.hidden = hideElytra || !hasCape;
+            button.classList.toggle('nmce-hide-no-cape', hideElytra || !hasCape);
+            if (!hasCape) elytraOn = false;
+            button.title = elytraOn ? 'No Elytra' : 'Elytra';
+            button.setAttribute('aria-label', button.title);
+            button.setAttribute('aria-pressed', String(elytraOn));
+        };
+
+        viewer.loadCape = (source, options = {}) => {
+            const previousHasCape = hasCape;
+            hasCape = source !== null && source !== undefined && source !== '';
+            sync();
+            const result = loadCape(source, elytraOn ? { ...options, backEquipment: 'elytra' } : options);
+            if (result && typeof result.then === 'function') {
+                return result.catch(error => {
+                    hasCape = previousHasCape;
+                    sync();
+                    throw error;
+                });
+            }
+            return result;
+        };
+
+        button.addEventListener('click', event => {
+            event.preventDefault();
+            elytraOn = !elytraOn;
+            viewer.playerObject.backEquipment = elytraOn ? 'elytra' : 'cape';
+            sync();
+        });
+
+        sync();
     };
 
     /** Get skin texture URL from UUID */
@@ -142,38 +202,29 @@
 
         main.innerHTML = `<h1 class="text-center">Skin & Cape Tester</h1>
         <hr class="mt-0">
-        <div class="row">
-          <div class="col-md-6 col-lg-6">
-            <div class="card mb-3">
-              <div class="card-body text-center p-0">
-                <div class="position-relative checkered animation-paused">
+        <div class="nmce-tester-layout">
+          <div>
+            <section class="classic-card nmce-viewer-card nmce-viewer-card-profile mb-3">
+                <div class="viewer nmce-viewer-stage animation-paused">
                   <canvas class="drop-shadow auto-size align-top" id="skin_container" width="276" height="368"
                     style="touch-action: none; width: 276px; height: 368px;"></canvas>
-                  <button id="play-pause-btn" class="btn btn-secondary position-absolute top-0 end-0 m-2 p-0" title="Play"
-                    data-play-title="Play" data-pause-title="Pause" style="width:36px;height:36px;">
-                    <i class="fas fa-pause"></i>
-                  </button>
-                  <button style="width:36px;height:36px;margin-top:50px!important;" id="capture" class="btn btn-secondary position-absolute top-0 end-0 m-2 p-0" title="Capture">
-                    <i class="fas fa-camera"></i>
-                  </button>
-                  <button style="width:36px;height:36px;margin-top:92.5px!important;" id="download" class="btn btn-secondary position-absolute top-0 end-0 m-2 p-0" title="Download">
-                    <i class="fas fa-arrow-alt-to-bottom"></i>
-                  </button>
-                  <button id="layer-btn" class="btn btn-secondary position-absolute top-0 end-0 m-2 p-0" style="width:36px;height:36px;margin-top:135px!important;" title="No Layers">
-                    <i class="fas fa-clone"></i>
-                  </button>
+                  <div class="nmce-viewer-controls controls">
+                    <button id="play-pause-btn" class="btn btn-secondary" title="Play" aria-label="Play" data-play-title="Play" data-pause-title="Pause"><i class="fas fa-pause"></i></button>
+                    <button id="elytra-btn" class="btn btn-secondary nmce-hide-no-cape" data-elytra="true" title="Elytra" aria-label="Elytra" aria-pressed="false" hidden><svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 2 9 3Q12 6 11 14L9 22 2 20Q0 17 1 12ZM21 2 15 3Q12 6 13 14L15 22 22 20Q24 17 23 12Z"></path></svg></button>
+                    <button id="capture" class="btn btn-secondary" title="Capture" aria-label="Capture"><i class="fas fa-camera"></i></button>
+                    <button id="download" class="btn btn-secondary" title="Download" aria-label="Download"><i class="fas fa-arrow-alt-to-bottom"></i></button>
+                    <button id="layer-btn" class="btn btn-secondary" title="No Layers" aria-label="No Layers"><i class="fas fa-clone"></i></button>
+                  </div>
                 </div>
-              </div>
-            </div>
+            </section>
           </div>
-          <div class="col-md-6 col-lg-6">
+          <div>
             <div class="card mb-3">
               <div class="card-header py-1"><strong>Settings</strong></div>
               <div class="card-body">
                 <div id="settings">
                   <div class="row g-1 mb-3">
                     <label class="col-3 col-form-label" for="skin"><strong>Choose a Skin:</strong></label>
-                    <br>
                     <div class="col">
                       <div class="input-group">
                         <input class="form-control" id="skin" name="skin" type="text"
@@ -231,16 +282,35 @@
                   </div>
                 </div>
               </div>
-            </div>`;
+            </div>
+          </div>`;
+        const byId = id => main.querySelector(`#${CSS.escape(id)}`);
+        const auto = byId('auto');
+        const classic = byId('classic');
+        const slim = byId('slim');
+        const capture = byId('capture');
+        const download = byId('download');
+        const skin = byId('skin');
+        const uploadskin = byId('uploadskin');
+        const apply = byId('apply');
+        const none = byId('none');
+        const vanilla = byId('vanilla');
+        const optifine = byId('optifine');
+        const special = byId('special');
+        const upload = byId('upload');
+        const capemenu = byId('capemenu');
+
         waitForFunc("skinview3d", () => {
             const skinContainer = document.querySelector('#skin_container');
-            let skinViewer = new skinview3d.SkinViewer({
+            skinViewer = new skinview3d.SkinViewer({
                 canvas: skinContainer,
                 width: 276,
                 height: 368,
                 skin: null,
                 preserveDrawingBuffer: true
             });
+
+            connectElytraButton(skinViewer);
 
             skinViewer.controls.enableRotate = true;
             skinViewer.controls.enableZoom = false;
@@ -408,6 +478,11 @@
                     usernames are case sensitive!</small>
             </div>`;
 
+                    let opticapestealuser = capemenu.querySelector('#opticapestealuser');
+                    const optimenus = capemenu.querySelector('#optimenus');
+                    const stealopti = capemenu.querySelector('#stealopti');
+                    const ofdesign = capemenu.querySelector('#ofdesign');
+                    const banner = capemenu.querySelector('#banner');
                     opticapestealuser.onchange = () => {
                         if (opticapestealuser.value.length > 0) {
                             currentCape = "https://cors.faav.top/optifine/stealCape?username=" + opticapestealuser.value;
@@ -426,6 +501,7 @@
                         placeholder="Username with cape" required><small class="form-text text-muted">Note: OptiFine Cape
                         usernames are case sensitive!</small>`;
 
+                            opticapestealuser = optimenus.querySelector('#opticapestealuser');
                             opticapestealuser.onchange = () => {
                                 if (opticapestealuser.value.length > 0) {
                                     currentCape = "https://cors.faav.top/optifine/stealCape?username=" + encodeURIComponent(opticapestealuser.value);
@@ -529,6 +605,7 @@
 
                     capemenu.style.display = 'unset';
 
+                    const uploadcape = capemenu.querySelector('#uploadcape');
                     uploadcape.onclick = () => uploadcape.value = '';
 
                     uploadcape.onchange = () => {
@@ -599,6 +676,7 @@
 
                         capemenu.style.display = 'unset';
 
+                        const officialcapes = capemenu.querySelector('#officialcapes');
                         officialcapes.onchange = () => {
                             if (officialcapes.value && officialcapes.value.length > 0) {
                                 currentCape = "https://textures.minecraft.net/texture/" + document.querySelector("#officialcapes option:checked").value;
@@ -621,7 +699,7 @@
                         if (nameParam) document.querySelector("#opticapestealuser").value = nameParam;
                         document.querySelector("#opticapestealuser").onchange();
                     }
-                    document.querySelector("#officialcapes").onchange();
+                    document.querySelector("#officialcapes")?.onchange?.();
                     fixPauseBtn();
                 }
 
@@ -658,6 +736,7 @@
 
                         capemenu.style.display = 'unset';
 
+                        const specialcapes = capemenu.querySelector('#specialcapes');
                         specialcapes.onchange = () => {
                             if (specialcapes.value && specialcapes.value.length > 0) {
                                 currentCape = document.querySelector("#specialcapes option:checked").value;

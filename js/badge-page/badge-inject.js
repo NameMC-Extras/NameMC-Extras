@@ -1,4 +1,3 @@
-console.log("Creating badge page...");
 
 const waitForSelector = (
   selector,
@@ -51,16 +50,36 @@ const waitForStorage = function (key, callback) {
 
 const badgeId = location.pathname.split("/")[3];
 
+const renderDescription = (container, value) => {
+  const text = String(value ?? "Awarded for something pretty cool this person did... I think?\nNo description available, contact a NameMC Extras developer!");
+  const linkPattern = /\[([^\]]+)]\(([^)]+)\)/g;
+  let cursor = 0;
 
-
-
+  container.replaceChildren();
+  for (const match of text.matchAll(linkPattern)) {
+    container.append(document.createTextNode(text.slice(cursor, match.index)));
+    try {
+      const url = new URL(match[2], location.origin);
+      if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Unsupported URL scheme');
+      const link = document.createElement('a');
+      link.href = url.href;
+      link.textContent = match[1];
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      container.append(link);
+    } catch {
+      container.append(document.createTextNode(match[0]));
+    }
+    cursor = match.index + match[0].length;
+  }
+  container.append(document.createTextNode(text.slice(cursor)));
+};
 
 /*
  * FUNCTIONS
  */
 
 async function loadPage(mainDiv) {
-  console.log("Loading page!")
 
   mainDiv.replaceChildren();
 
@@ -76,7 +95,7 @@ async function loadPage(mainDiv) {
   var badgeHTML = badgeRange.createContextualFragment(`
     ${(() => {
       var titleEl = document.createElement("h1");
-      titleEl.classList.add("text-center");
+      titleEl.classList.add("nmce-cape-title");
       titleEl.translate = "no";
       titleEl.textContent = `
       ${badge.name} 
@@ -91,10 +110,10 @@ async function loadPage(mainDiv) {
       return titleEl.outerHTML;
     })()}
     <hr class="mt-0">
-    <div class="row justify-content-center">
-      <div class="col-md-6">
-        <div class="card mb-3">
-          <div class="card-body position-relative text-center p-0 checkered animation-paused">
+    <article class="nmce-cape-layout">
+      <div class="nmce-cape-primary">
+        <section class="classic-card nmce-viewer-card mb-3">
+          <div class="viewer nmce-viewer-stage animation-paused">
           ${(() => {
       var imageEl = document.createElement("img");
       imageEl.classList.add("drop-shadow");
@@ -110,67 +129,36 @@ async function loadPage(mainDiv) {
 
       return imageEl.outerHTML;
     })()}
-            <h5 class="position-absolute bottom-0 end-0 m-1 text-muted">${badgeOwners.length}★</h5>
+            <span class="count" title="Profiles">${badgeOwners.length}<i class="fa-sharp fa-solid fa-star" data-count-icon="true" aria-hidden="true"></i></span>
           </div>
-        </div>
-        <div class="card mb-3">
-          <div class="d-flex flex-column" style="max-height: 25rem">
-            <div class="card-header py-1">
-              <strong>Description</strong>
-            </div>
-            <div class="card-body py-2" id="description"></div>
-          </div>
-        </div>
+        </section>
+        <section class="classic-card nmce-detail-card mb-3">
+          <h2>Description</h2>
+          <div class="nmce-card-body" id="description"></div>
+        </section>
       </div>
-        <div class="col-md-6">
-          <div class="card mb-3">
-            <div class="d-flex flex-column" style="max-height: 25rem">
-              <div class="card-header py-1"><strong>Profiles (${badgeOwners.length})</strong></div>
-              <div class="card-body player-list py-2"><div class="col-auto saving text-center"><span>•</span><span>•</span><span>•</span></div>
-              </div>
-            </div>
-          </div>
-        </div>
-    </div>
+      <div class="nmce-cape-secondary">
+        <section class="classic-card nmce-detail-card nmce-profile-list-card mb-3">
+          <h2>Profiles (${badgeOwners.length})</h2>
+          <div class="nmce-card-body player-list names"><div class="saving text-center"><span>•</span><span>•</span><span>•</span></div></div>
+        </section>
+      </div>
+    </article>
   `);
 
   mainDiv.append(badgeHTML);
 
-  var descText = badge.description.toString() ?? "Awarded for something pretty cool this person did... I think?\nNo description available, contact a NameMC Extras developer!";
-  var hasMdLink = /^(?=.*\[)(?=.*\])(?=.*\()(?=.*\)).*$/.test(descText);
-
-  description.innerHTML = descText;
-
-  if (hasMdLink) {
-    var textAreaTag = document.createElement("textarea");
-    textAreaTag.textContent = descText;
-    descText = textAreaTag.innerHTML.replace(/(?:\r\n|\r|\n)/g, '<br>');
-
-    var elements = descText.match(/\[.*?\)/g);
-    if (elements && elements.length > 0) {
-      for (el of elements) {
-        let text = el.match(/\[(.*?)\]/)[1];
-        let url = el.match(/\((.*?)\)/)[1];
-        let aTag = document.createElement("a");
-        let urlHref = new URL(url);
-        urlHref.protocol = "https:";
-        aTag.href = urlHref;
-        aTag.textContent = text;
-        aTag.target = '_blank';
-        descText = descText.replace(el, aTag.outerHTML)
-      }
-    }
-
-    description.innerHTML = descText;
-  }
+  const description = mainDiv.querySelector('#description');
+  if (description) renderDescription(description, badge.description);
 
   const badgeOwnerNames = (await Promise.allSettled(
     badgeOwners.map(badge => fetch(`https://api.gapple.pw/cors/sessionserver/${badge.user}`).then(r => r.json()))
   )).map(r => r.status === "fulfilled" ? r.value.name : null);
 
-  document.querySelector(".player-list").innerHTML = badgeOwners.map((u, i) => {
+  const playerList = mainDiv.querySelector(".player-list");
+  playerList.replaceChildren(...badgeOwners.flatMap((u, i) => {
     var userEl = document.createElement("a");
-    userEl.textContent = badgeOwnerNames[i];
+    userEl.textContent = badgeOwnerNames[i] || u.user;
     userEl.href = "/profile/" + u.user;
     userEl.translate = "no";
     if (u.note) {
@@ -178,8 +166,8 @@ async function loadPage(mainDiv) {
       userEl.title = u.note;
     }
 
-    return userEl.outerHTML;
-  }).join(" ")
+    return [userEl, document.createTextNode(' ')];
+  }));
 }
 
 

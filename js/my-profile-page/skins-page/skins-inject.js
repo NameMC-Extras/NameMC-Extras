@@ -32,23 +32,22 @@ const waitForSelector = (
 };
 
 const extractSkins = (doc) => {
-    const card = doc.querySelector('.card.mb-3');
-    if (!card) return [];
-
-    return [...card.querySelectorAll('form')].flatMap(form => {
-        const task = form.querySelector('input[name="task"]')?.value;
+    return [...doc.querySelectorAll('main form')].flatMap(form => {
+        const task = form.querySelector(':is(input, button)[name="task"]')?.value;
         const skin = form.querySelector('input[name="skin"]')?.value;
         const submit = form.querySelector('button[type="submit"]');
         if (!skin || !['hide', 'show'].includes(task) || submit?.disabled) return [];
 
+        const params = new URLSearchParams(new FormData(form));
+        params.set('task', task);
         return [{
             visible: task === 'hide',
-            params: new URLSearchParams(new FormData(form))
+            params
         }];
     });
 };
 
-waitForSelector('.card.mb-3', async (skinsEl) => {
+waitForSelector('main form:has(:is(input, button)[name="task"][value="hide"], :is(input, button)[name="task"][value="show"])', async (firstSkinForm) => {
     const skins = [];
     const parser = new DOMParser();
 
@@ -81,13 +80,14 @@ waitForSelector('.card.mb-3', async (skinsEl) => {
 
     if (!skins.length) return;
 
-    const headerControls = skinsEl.querySelector('.card-header .row .col-auto');
-    if (!headerControls || document.querySelector('#hideAll')) return;
+    if (document.querySelector('#hideAll')) return;
+    const galleryHeader = firstSkinForm.closest('section, .classic-card')?.querySelector(':scope > header.gallery-header, :scope > .gallery-header');
+    if (!galleryHeader) return;
 
     const hideAll = document.createElement('button');
     hideAll.type = 'button';
     hideAll.id = 'hideAll';
-    hideAll.className = 'link-button text-nowrap nmce-bulk-toggle disabled';
+    hideAll.className = 'link-button text-nowrap nmce-bulk-toggle nmce-gallery-bulk-toggle disabled';
     hideAll.disabled = true;
     hideAll.title = 'Loading skins…';
     hideAll.setAttribute('aria-label', 'Loading skins');
@@ -95,7 +95,8 @@ waitForSelector('.card.mb-3', async (skinsEl) => {
     const hideAllIcon = document.createElement('i');
     hideAllIcon.className = 'fa-solid fa-toggle-on';
     hideAll.append(hideAllIcon, 'Loading…');
-    headerControls.prepend(hideAll);
+    const showHiddenToggle = galleryHeader.querySelector('a[role="switch"]');
+    galleryHeader.insertBefore(hideAll, showHiddenToggle);
 
     const pageTasks = [];
     for (let i = 2; i <= lastPage; i++) {

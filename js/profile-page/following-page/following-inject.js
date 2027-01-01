@@ -89,12 +89,45 @@ waitForSelector("body", (body) => {
     </div>`);
 });
 
-waitForSelector("body > main > div.text-center.mb-3", (btnContainer) => {
-    btnContainer.insertAdjacentHTML(
-        "beforeend",
-        `<button type="button" class="btn btn-warning" id="unfollow-non-followers-trigger"
-                data-bs-toggle="modal" data-bs-target="#unfollow-non-followers-modal">Unfollow Non-Followers</button>`
-    );
+const isFollowingPage = /\/following\/?$/.test(window.location.pathname);
+waitForSelector(isFollowingPage ? "#bulk-actions" : "section.members", (anchor) => {
+    if (document.getElementById('unfollow-non-followers-trigger')) return;
+
+    const main = anchor.matches('main') ? anchor : anchor.closest('main');
+    const members = anchor.matches('section.members') ? anchor : main?.querySelector('section.members');
+    let bulkActions = main?.querySelector('#bulk-actions');
+    if (!bulkActions && members) {
+        bulkActions = document.createElement('div');
+        bulkActions.id = 'bulk-actions';
+        bulkActions.className = 'nmce-bulk-toolbar';
+        bulkActions.dataset.nmceBulkActions = '';
+        // Match the Following page: actions are a sibling immediately before
+        // the members card, never part of the card or its table-scroll region.
+        members.before(bulkActions);
+    }
+    const unfollowAll = bulkActions?.querySelector('#unfollow-all');
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.id = 'unfollow-non-followers-trigger';
+    trigger.dataset.bsToggle = 'modal';
+    trigger.dataset.bsTarget = '#unfollow-non-followers-modal';
+    trigger.textContent = 'Unfollow Non-Followers';
+
+    if (bulkActions) {
+        trigger.className = 'button';
+        trigger.dataset.tone = 'warning';
+        if (unfollowAll) unfollowAll.insertAdjacentElement('afterend', trigger);
+        else bulkActions.append(trigger);
+        return;
+    }
+
+    const legacyContainer = main?.querySelector(':scope > div.text-center.mb-3') || document.createElement('div');
+    if (!legacyContainer.isConnected) {
+        legacyContainer.className = 'nmce-bulk-toolbar';
+        (main?.querySelector('table, [data-player-list], nav[aria-label*="Page"]') || main?.firstElementChild)?.before(legacyContainer);
+    }
+    trigger.className = 'btn btn-warning';
+    legacyContainer.appendChild(trigger);
 });
 
 async function fetchPage(url) {
@@ -111,11 +144,11 @@ function extractPlayerEntries(doc) {
     const inputs = doc.querySelectorAll('input[name="profile"]');
     for (const input of inputs) {
         const uuid = (input.getAttribute("value") || input.value || "").trim();
-        const tr = input.nextElementSibling;
+        const tr = input.closest("tr") || input.nextElementSibling;
         if (!tr || !tr.matches("tr")) continue;
-        const link = tr.querySelector('td.player-cell a[href*="/profile/"]');
+        const link = tr.querySelector('td.player-cell a[href*="/profile/"], a[href*="/profile/"]');
         if (!link) continue;
-        const skinImg = tr.querySelector('img.skin-2d');
+        const skinImg = tr.querySelector('img.skin-2d, img[src*="/2d/skin/face"], img[width="24"]');
         const skinFaceUrl = skinImg ? (skinImg.getAttribute("src") || "").trim() : null;
         const href = link.getAttribute("href") || "";
         const m = href.match(/\/profile\/([^/]+)/);
@@ -125,7 +158,7 @@ function extractPlayerEntries(doc) {
     }
     if (entries.length > 0) return entries;
 
-    const links = doc.querySelectorAll('td.player-cell a[href*="/profile/"]');
+    const links = doc.querySelectorAll('main table a[href*="/profile/"], main [data-player-list] a[href*="/profile/"], td.player-cell a[href*="/profile/"]');
     return [...links]
         .map(a => {
             const href = a.getAttribute("href") || "";
@@ -133,7 +166,7 @@ function extractPlayerEntries(doc) {
             const slug = m ? m[1] : "";
             const name = (a.childNodes[0]?.textContent ?? a.textContent ?? "").trim() || (a.getAttribute("title") || "").trim() || slug.split(".")[0] || slug;
             const row = a.closest("tr");
-            const skinImg = row ? row.querySelector('img.skin-2d') : null;
+            const skinImg = row ? row.querySelector('img.skin-2d, img[src*="/2d/skin/face"], img[width="24"]') : null;
             const skinFaceUrl = skinImg ? (skinImg.getAttribute("src") || "").trim() : null;
             return slug ? { name, slug, uuid: null, skinFaceUrl: skinFaceUrl || null } : null;
         })
@@ -297,6 +330,8 @@ function setProgress(phase, current, total) {
 async function unfollowProfile(uuid, followingPageUrl) {
     const url = followingPageUrl.startsWith("/") ? window.location.origin + followingPageUrl : followingPageUrl;
     const formData = new URLSearchParams();
+    const actor = document.querySelector('#people[data-actor]')?.dataset.actor;
+    if (actor) formData.append("actor", actor);
     formData.append("profile", uuid);
     formData.append("task", "unfollow");
     const res = await fetch(url, {
@@ -344,8 +379,13 @@ waitForSelector("#unfollow-scan-btn", (scanBtn) => {
             const following = await fetchAllPlayers(followingUrl, "following", onProgress);
             const followers = await fetchAllPlayers(followersUrl, "followers", onProgress);
 
-            const followerSet = new Set(followers.map(e => e.name));
-            const nonFollowers = following.filter(e => !followerSet.has(e.name) && e.uuid);
+            const followerUuids = new Set(followers.map(e => e.uuid).filter(Boolean));
+            const followerNames = new Set(followers.map(e => e.name.toLocaleLowerCase()));
+            const nonFollowers = following.filter(e => e.uuid && (
+                followerUuids.size > 0
+                    ? !followerUuids.has(e.uuid)
+                    : !followerNames.has(e.name.toLocaleLowerCase())
+            ));
 
             showView("unfollow-results-view");
             scanBtn.disabled = false;
@@ -435,38 +475,6 @@ waitForSelector("#unfollow-confirm-btn", (confirmBtn) => {
         if (cancelBtn) cancelBtn.textContent = "Close";
     });
 });
-
-function resetScanner() {
-    const initView = document.getElementById("unfollow-init-view");
-    if (initView) {
-        initView.innerHTML = `<p>Scan your following and followers lists to find people who don't follow you back.</p>
-                        <p class="mb-0 text-muted">This action is irreversible!</p>`;
-    }
-    showView("unfollow-init-view");
-    const progressBar = document.getElementById("unfollow-progress-bar");
-    if (progressBar) {
-        progressBar.style.width = "0%";
-        progressBar.textContent = "0%";
-    }
-    const execBar = document.getElementById("unfollow-executing-bar");
-    if (execBar) {
-        execBar.style.width = "0%";
-        execBar.textContent = "0%";
-    }
-    document.getElementById("unfollow-results-summary").textContent = "";
-    document.getElementById("unfollow-results-list").replaceChildren();
-    document.getElementById("unfollow-scan-btn").classList.remove("d-none");
-    document.getElementById("unfollow-scan-btn").disabled = false;
-    const confirmBtn = document.getElementById("unfollow-confirm-btn");
-    if (confirmBtn) {
-        confirmBtn.classList.add("d-none");
-        confirmBtn.disabled = false;
-        delete confirmBtn.dataset.nonFollowers;
-        delete confirmBtn.dataset.followingUrl;
-    }
-    const cancelBtn = document.querySelector("#unfollow-non-followers-footer .btn-secondary");
-    if (cancelBtn) cancelBtn.textContent = "Cancel";
-}
 
 waitForSelector("#unfollow-non-followers-modal", (modal) => {
     modal.addEventListener("shown.bs.modal", resetScanner);

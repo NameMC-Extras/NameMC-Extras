@@ -65,15 +65,29 @@ class AnnouncementManager {
         return this.dismissedCache;
     }
 
-    parseMarkdownLinks(text) {
-        return text.replace(/\[(.*?)\]\((.*?)\)/g, (_, linkText, url) => {
-            const aTag = document.createElement("a");
-            aTag.href = url.startsWith('http') ? url : `https://${url}`;
-            aTag.textContent = linkText;
-            aTag.target = '_blank';
-            aTag.className = 'announcement-link';
-            return aTag.outerHTML;
-        });
+    renderMessage(container, value) {
+        const text = String(value ?? '');
+        const linkPattern = /\[([^\]]+)]\(([^)]+)\)/g;
+        let cursor = 0;
+
+        for (const match of text.matchAll(linkPattern)) {
+            container.append(document.createTextNode(text.slice(cursor, match.index)));
+            try {
+                const url = new URL(match[2], location.origin);
+                if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Unsupported URL scheme');
+                const link = document.createElement('a');
+                link.href = url.href;
+                link.textContent = match[1];
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.className = 'announcement-link';
+                container.append(link);
+            } catch {
+                container.append(document.createTextNode(match[0]));
+            }
+            cursor = match.index + match[0].length;
+        }
+        container.append(document.createTextNode(text.slice(cursor)));
     }
 
     createAnnouncementBanner() {
@@ -82,12 +96,17 @@ class AnnouncementManager {
         const banner = document.createElement('div');
         banner.className = 'announcement-banner';
 
-        banner.innerHTML = `
-            <div class="message">${this.parseMarkdownLinks(this.currentAnnouncement.message)}</div>
-            <button class="close-button" aria-label="Dismiss announcement">×</button>
-        `;
+        const message = document.createElement('div');
+        message.className = 'message';
+        this.renderMessage(message, this.currentAnnouncement.message);
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'close-button';
+        close.setAttribute('aria-label', 'Dismiss announcement');
+        close.textContent = '×';
+        banner.append(message, close);
 
-        banner.querySelector('.close-button').addEventListener('click', () => {
+        close.addEventListener('click', () => {
             this.dismissAnnouncement(this.currentAnnouncement.id);
         });
 

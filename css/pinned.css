@@ -1,6 +1,6 @@
 .skin-viewer-container {
     border-radius: 8px;
-    background: var(--bs-light);
+    background: var(--tile, var(--bs-light));
     overflow: hidden;
     display: flex;
     justify-content: center;

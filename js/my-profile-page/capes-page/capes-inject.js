@@ -1,44 +1,42 @@
 (() => {
     const initializeCapeControls = () => {
-        const capesEl = document.querySelector('.card.my-3:has(form input[name="task"][value="toggle-cape"])');
-        if (!capesEl || capesEl.querySelector('#hideAll')) return;
+        const firstCapeForm = document.querySelector('main form:has(:is(input, button)[name="task"][value="toggle-cape"])');
+        if (!firstCapeForm) return false;
+        if (document.querySelector('#hideAll')) return true;
 
-        const capes = [...capesEl.querySelectorAll('form')].flatMap(form => {
-            const task = form.querySelector('input[name="task"]')?.value;
+        const capes = [...document.querySelectorAll('main form')].flatMap(form => {
+            const task = form.querySelector(':is(input, button)[name="task"]')?.value;
             const hidden = form.querySelector('input[name="hidden"]')?.value;
             const cape = form.querySelector('input[name="cape"]')?.value;
             const submit = form.querySelector('button[type="submit"]');
             if (task !== 'toggle-cape' || !cape || submit?.disabled) return [];
 
+            const params = new URLSearchParams(new FormData(form));
+            params.set('task', task);
             return [{
                 visible: hidden === 'true',
-                params: new URLSearchParams(new FormData(form))
+                params
             }];
         });
-        if (!capes.length) return;
+        if (!capes.length) return false;
 
-        const headerRow = capesEl.querySelector('.card-header .row');
-        if (!headerRow) return;
-        let headerControls = headerRow.querySelector(':scope > .col-auto');
-        if (!headerControls) {
-            headerControls = document.createElement('div');
-            headerControls.className = 'col-auto';
-            headerRow.append(headerControls);
-        }
+        const galleryHeader = firstCapeForm.closest('section, .classic-card')?.querySelector(':scope > header.gallery-header, :scope > .gallery-header');
+        if (!galleryHeader) return false;
 
         const hasVisible = capes.some(cape => cape.visible);
         const action = hasVisible ? 'Hide All' : 'Show All';
         const hideAll = document.createElement('button');
         hideAll.type = 'button';
         hideAll.id = 'hideAll';
-        hideAll.className = 'link-button text-nowrap nmce-bulk-toggle';
+        hideAll.className = 'link-button text-nowrap nmce-bulk-toggle nmce-gallery-bulk-toggle';
         hideAll.title = `${action} Capes`;
         hideAll.setAttribute('aria-label', hideAll.title);
 
         const icon = document.createElement('i');
         icon.className = `fa-solid fa-toggle-${hasVisible ? 'on' : 'off'}`;
         hideAll.append(icon, action);
-        headerControls.prepend(hideAll);
+        const showHiddenToggle = galleryHeader.querySelector('a[role="switch"]');
+        galleryHeader.insertBefore(hideAll, showHiddenToggle);
 
         hideAll.onclick = async () => {
             hideAll.disabled = true;
@@ -75,6 +73,7 @@
                 document.documentElement.style.cursor = '';
             }
         };
+        return true;
     };
 
     let scheduled = false;
@@ -87,8 +86,12 @@
         });
     };
 
-    initializeCapeControls();
-    new MutationObserver(scheduleInitialize).observe(document.documentElement, {
+    if (initializeCapeControls()) return;
+    const observer = new MutationObserver(() => {
+        if (initializeCapeControls()) observer.disconnect();
+        else scheduleInitialize();
+    });
+    observer.observe(document.documentElement, {
         childList: true,
         subtree: true
     });

@@ -13,6 +13,7 @@ function injectScript(src, ordered = false) {
 }
 
 // skinview3d is awaited via polling inside the inject script, so it can load fully in parallel.
+injectScript("js/profile-page/block-native-viewer.js", true);
 injectScript("js/skinview3d.bundle.js");
 
 // graph-utils must execute before the inject script that uses its globals.

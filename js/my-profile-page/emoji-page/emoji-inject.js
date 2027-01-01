@@ -2,152 +2,250 @@ const waitForSelector = (
     selector,
     callback,
     { root = document, timeout = 60000, once = true } = {}
-) => {
-    return new Promise((resolve, reject) => {
-        const existing = root.querySelector(selector);
-        if (existing) {
-            callback?.(existing);
-            return resolve(existing);
-        }
+) => new Promise((resolve) => {
+    const existing = root.querySelector(selector);
+    if (existing) {
+        callback?.(existing);
+        resolve(existing);
+        return;
+    }
 
-        const timer = timeout && setTimeout(() => {
+    let timer = null;
+    const observer = new MutationObserver(() => {
+        const found = root.querySelector(selector);
+        if (!found) return;
+        if (once) observer.disconnect();
+        if (timer) clearTimeout(timer);
+        callback?.(found);
+        resolve(found);
+    });
+
+    observer.observe(root.documentElement || root, { childList: true, subtree: true });
+    if (timeout) {
+        timer = setTimeout(() => {
             observer.disconnect();
             resolve(null);
         }, timeout);
-
-        const observer = new MutationObserver(() => {
-            // Re-scan the full selector from the root on any DOM change. Checking only
-            // the added node misses ancestor / :has() / :nth-child selectors, which
-            // made injected UI intermittently fail to appear until a refresh.
-            const found = root.querySelector(selector);
-            if (!found) return;
-            if (once) observer.disconnect();
-            clearTimeout(timer);
-            callback?.(found);
-            resolve(found);
-        });
-
-        observer.observe(root.documentElement || root, { childList: true, subtree: true });
-    });
-};
-
-const waitForStorage = function (key, callback) {
-    if (window.superStorage && window.superStorage.getItem(key) && window.superStorage.getItem(key).length != 0) {
-        setTimeout(() => {
-            callback();
-        });
-    } else {
-        setTimeout(() => {
-            waitForStorage(key, callback);
-        }, 50);
     }
-};
+});
 
-const capitalizeWords = (str) => {
-    return str
-        .split(/(\s|-)/)
-        .slice(1)
-        .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-        .join('');
-}
-
-const getEmojiVersion = (unicodeName) => {
-    const match = unicodeName.match(/E(\d+\.\d+)/);
-    return match ? parseFloat(match[1]) : null;
-}
-
-const parseEmoji = (emoji) => {
-    if (emoji.startsWith('00')) emoji = emoji.replace('00', '')
-    return emoji.toLowerCase().split(' ').join('-');
-}
-
-const blacklist = [
-    '00ae'
+const EMOJI_GROUPS = [
+    'activities',
+    'animals-nature',
+    'flags',
+    'food-drink',
+    'objects',
+    'people-body',
+    'smileys-emotion',
+    'symbols',
+    'travel-places'
 ];
 
-var isFree = false;
+const CATALOG_CACHE_MAX_AGE = 15 * 60 * 1000;
+const normalizeSearchText = (value) => String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 
-waitForStorage('supabase_data', () => waitForSelector('.nav.mt-3', async (navEl) => {
-    const supabase_data = JSON.parse(superStorage.getItem("supabase_data"));
-    const disabled = supabase_data['emojis_disabled'];
-    const free = supabase_data['emojis_free'];
-    const noEmerald = !!document.querySelector('.alert');
-    const urlParams = new URLSearchParams(window.location.search);
-    const query = urlParams.get('search');
-    isFree = urlParams.get('filter') === 'free';
+const getCatalogCacheKey = () => {
+    const language = document.documentElement.lang || 'en';
+    const actor = document.querySelector('main form.emoji-grid input[name="actor"]')?.value || 'anonymous';
+    return `nmce-emoji-catalog:${language}:${actor}`;
+};
 
-    navEl.insertAdjacentHTML('beforebegin', `<form id="emojiSearch">
-        <div class="input-group input-group-lg">
-            <select id="filterDropdown" class="form-select bg-body-tertiary" name="filter">
-                <option value="all"${!isFree ? ' selected' : ''}>All</option>
-                <option value="free"${isFree ? ' selected' : ''}>Free</option>
-            </select>
-            <input id="emoji-search" class="form-control" type="search" name="search" placeholder="Search Emojis" autocomplete="off" spellcheck="false">
-            <button class="btn btn-primary" id="searchEmoji" type="submit" title="Search"><i class="far fa-search"></i></button>
-        </div>
-    </form>`);
-
-    const cats = document.querySelector('.nav.mt-3');
-    const subCats = document.querySelector('.nav.nav-tabs');
-    const emojisForm = document.querySelector('main form[method=POST]');
-
-    document.getElementById('emojiSearch').addEventListener("formdata", (e) => {
-        const entries = [...e.formData.entries()];
-        for (let i = 0; i < entries.length; i++) {
-            const [key, value] = entries[i];
-            if (key === "filter" && value === "all") {
-                e.formData.delete(key);
-            }
+const readCachedCatalog = () => {
+    try {
+        const cached = JSON.parse(sessionStorage.getItem(getCatalogCacheKey()));
+        if (!cached || Date.now() - cached.savedAt > CATALOG_CACHE_MAX_AGE || !Array.isArray(cached.items)) {
+            return null;
         }
+        return cached.items;
+    } catch {
+        return null;
+    }
+};
+
+const writeCachedCatalog = (items) => {
+    try {
+        sessionStorage.setItem(getCatalogCacheKey(), JSON.stringify({ savedAt: Date.now(), items }));
+    } catch {
+        // Searching still works when storage is blocked or full.
+    }
+};
+
+const parseCatalogPage = (html) => {
+    const page = new DOMParser().parseFromString(html, 'text/html');
+    return [...page.querySelectorAll('main form.emoji-grid button[name="emoji"][value]')]
+        .map((button) => {
+            const emoji = button.querySelector('.symbol img.emoji');
+            const badge = button.querySelector('.symbol img.badge');
+            const badgeTitle = badge?.getAttribute('title') || badge?.getAttribute('alt') || '';
+            const value = button.getAttribute('value')?.trim() || '';
+            const name = button.querySelector('.gallery-header')?.textContent?.trim()
+                || button.getAttribute('title')?.trim()
+                || emoji?.getAttribute('alt')?.trim()
+                || value;
+
+            return {
+                value,
+                name,
+                character: emoji?.getAttribute('alt') || '',
+                image: emoji?.src || '',
+                badgeImage: badge?.src || '',
+                badgeTitle,
+                disabled: button.disabled,
+                free: /everyone|egg-32/i.test(`${badgeTitle} ${badge?.src || ''}`)
+            };
+        })
+        .filter((item) => item.value && item.image);
+};
+
+const fetchEmojiCatalog = async () => {
+    const cached = readCachedCatalog();
+    if (cached) return cached;
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    try {
+        const pages = await Promise.all(EMOJI_GROUPS.map(async (group) => {
+            const url = new URL(location.pathname, location.origin);
+            url.searchParams.set('group', group);
+            const response = await fetch(url, {
+                credentials: 'same-origin',
+                headers: { Accept: 'text/html' },
+                signal: controller.signal
+            });
+            if (!response.ok) throw new Error(`NameMC emoji group ${group} returned ${response.status}`);
+            return parseCatalogPage(await response.text());
+        }));
+
+        const catalog = [...new Map(pages.flat().map((item) => [item.value, item])).values()];
+        if (!catalog.length) throw new Error('NameMC returned an empty emoji catalog');
+        writeCachedCatalog(catalog);
+        return catalog;
+    } finally {
+        clearTimeout(timeout);
+    }
+};
+
+const searchCatalog = (catalog, query) => {
+    const terms = normalizeSearchText(query).split(' ').filter(Boolean);
+    if (!terms.length) return catalog;
+
+    return catalog.filter((item) => {
+        const haystack = normalizeSearchText([
+            item.name,
+            item.character,
+            item.value,
+            item.badgeTitle
+        ].join(' '));
+        return terms.every((term) => haystack.includes(term));
+    });
+};
+
+const createEmojiButton = (item) => {
+    const button = document.createElement('button');
+    button.type = 'submit';
+    button.className = 'classic-card nmce-emoji-card';
+    button.name = 'emoji';
+    button.value = item.value;
+    button.title = item.name;
+    button.setAttribute('aria-pressed', 'false');
+    button.disabled = item.disabled;
+
+    const heading = document.createElement('span');
+    heading.className = 'card-heading gallery-header';
+    heading.setAttribute('translate', 'no');
+    heading.textContent = item.name;
+
+    const symbol = document.createElement('span');
+    symbol.className = 'symbol';
+
+    const emoji = document.createElement('img');
+    emoji.className = 'emoji';
+    emoji.src = item.image;
+    emoji.alt = item.character;
+    emoji.width = 80;
+    emoji.height = 80;
+    emoji.draggable = false;
+    emoji.referrerPolicy = 'no-referrer';
+
+    symbol.append(emoji);
+    if (item.badgeImage) {
+        const badge = document.createElement('img');
+        badge.className = 'badge';
+        badge.src = item.badgeImage;
+        badge.title = item.badgeTitle;
+        badge.alt = item.badgeTitle;
+        badge.width = 32;
+        badge.height = 32;
+        badge.referrerPolicy = 'no-referrer';
+        symbol.append(badge);
+    }
+
+    button.append(heading, symbol);
+    return button;
+};
+
+waitForSelector('main nav[aria-label="Emoji"], main .nav.mt-3', async (navEl) => {
+    if (document.getElementById('emojiSearch')) return;
+
+    const urlParams = new URLSearchParams(location.search);
+    const query = urlParams.get('search');
+    const isFree = urlParams.get('filter') === 'free';
+
+    const searchForm = document.createElement('form');
+    searchForm.id = 'emojiSearch';
+    searchForm.className = 'field-group nmce-emoji-search';
+    searchForm.innerHTML = `
+        <select id="filterDropdown" class="control form-select" name="filter" aria-label="Emoji availability">
+            <option value="all"${isFree ? '' : ' selected'}>All</option>
+            <option value="free"${isFree ? ' selected' : ''}>Free</option>
+        </select>
+        <input id="emoji-search" class="control form-control" type="search" name="search" placeholder="Search Emojis" aria-label="Search emojis" autocomplete="off" spellcheck="false">
+        <button class="button btn btn-primary" id="searchEmoji" type="submit" title="Search" aria-label="Search"><i class="fa-regular fa-search" aria-hidden="true"></i></button>`;
+    navEl.before(searchForm);
+
+    searchForm.addEventListener('formdata', (event) => {
+        if (event.formData.get('filter') === 'all') event.formData.delete('filter');
     });
 
-    if (typeof query === 'string') {
-        document.querySelector('#emoji-search').value = query;
+    if (query === null) return;
+    searchForm.querySelector('#emoji-search').value = query;
+    navEl.querySelectorAll('[aria-current], .active').forEach((category) => {
+        category.removeAttribute('aria-current');
+        category.classList.remove('active');
+    });
 
-        if (subCats) {
-            subCats.remove();
-            emojisForm.insertAdjacentHTML('beforebegin', '<hr class="mt-0">')
-        }
-        if (cats) [...cats.querySelectorAll('.active')].forEach(cat => cat.classList.remove('active'));
-        emojisForm.innerHTML = '<div id="emojiBox" class="text-center row g-2 justify-content-center mb-3"></div>';
+    const emojisForm = document.querySelector('main form.emoji-grid[method="post"], main form.emoji-grid[method="POST"]');
+    if (!emojisForm) return;
 
-        let container = document.querySelector('#emojiBox');
-        container.innerHTML = '<p class="text-muted text-center">? results</p>';
+    const actor = emojisForm.querySelector('input[name="actor"]')?.cloneNode(true);
+    emojisForm.id ||= 'emojiBox';
+    emojisForm.classList.add('nmce-emoji-results');
+    emojisForm.replaceChildren(...(actor ? [actor] : []));
 
-        const emojiSearchAPI = await fetch(`https://cors.faav.top/emojis?search=${encodeURIComponent(query)}`);
+    const summary = document.createElement('p');
+    summary.className = 'text-muted text-center nmce-emoji-summary';
+    summary.textContent = 'Loading emoji…';
+    emojisForm.append(summary);
 
-        if (emojiSearchAPI.status === 200) {
-            let emojiJSON = await emojiSearchAPI.json();
-            if (emojiJSON.status === 'error') emojiJSON = [];
+    try {
+        let results = searchCatalog(await fetchEmojiCatalog(), query);
+        if (isFree) results = results.filter((item) => item.free);
 
-            // free flags
-            free.push(...new Set(emojiJSON.filter(a => a.subGroup == 'country-flag').map(a => parseEmoji(a.codePoint).split('-')[0])));
-
-            emojiJSON = emojiJSON.filter(a => getEmojiVersion(a.unicodeName) < 15 && a.group !== 'component' && !blacklist.includes(a.codePoint.toLowerCase().split(' ')[0]));
-            if (isFree) emojiJSON = emojiJSON.filter(a => free.includes(a.codePoint.toLowerCase().split(' ')[0]));
-
-            if (emojiJSON.length > 500) {
-                container.innerHTML = '<p class="text-muted text-center">1 – 500 of ' + emojiJSON.length.toLocaleString() + ' results</p>';
-                emojiJSON.length = 500;
-            } else {
-                container.innerHTML = '<p class="text-muted text-center">' + emojiJSON.length.toLocaleString() + ' results</p>';
-            }
-
-            if (emojiJSON.length) {
-                emojiJSON.forEach(emoji => {
-                    container.insertAdjacentHTML('beforeend', `<div class="col-6 col-md-4 col-lg-2">
-        <div class="card">
-          <button type="submit" class="btn p-0" style="height: initial !important;" name="emoji" value="${parseEmoji(emoji.codePoint)}"${disabled.includes(emoji.codePoint.toLowerCase().split(' ')[0]) || (noEmerald && !free.includes(emoji.codePoint.toLowerCase().split(' ')[0])) ? ' disabled' : ''}>
-            <div class="card-header text-center text-nowrap text-ellipsis py-1" translate="no">${capitalizeWords(emoji.unicodeName)}</div>
-            <div class="position-relative text-center p-4">
-                <img style="width: 80px; height: 80px;" class="emoji" draggable="false" src="https://s.namemc.com/img/emoji/twitter/${parseEmoji(emoji.codePoint).toLowerCase().split(' ').join('-')}.svg" alt="${emoji.character}">
-                <div class="position-absolute top-0 start-0 m-1"><img src="https://s.namemc.com/img/${free.includes(emoji.codePoint.toLowerCase().split(' ')[0]) ? 'egg' : 'emerald'}-32.png" title="Available to ${free.includes(emoji.codePoint.toLowerCase().split(' ')[0]) ? 'Everyone' : 'Emerald Members'}"></div>
-            </div>
-          </button>
-        </div>
-      </div>`)
-                });
-            }
-        }
+        const total = results.length;
+        const visibleResults = results.slice(0, 500);
+        summary.textContent = total > visibleResults.length
+            ? `1 – ${visibleResults.length.toLocaleString()} of ${total.toLocaleString()} results`
+            : `${total.toLocaleString()} results`;
+        emojisForm.append(...visibleResults.map(createEmojiButton));
+    } catch (error) {
+        console.error('NameMC Extras could not load the emoji catalog:', error);
+        summary.textContent = 'Emoji search could not be loaded. Please try again.';
+        summary.setAttribute('role', 'alert');
     }
-}));
+});

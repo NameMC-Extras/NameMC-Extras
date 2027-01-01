@@ -1,9 +1,37 @@
-var profileEls = [...document.querySelectorAll('.dropdown-menu a.dropdown-item > img.skin-2d')].map(a => a.parentElement);
+// NameMC's Astro account menu no longer uses Bootstrap dropdown classes.
+// Keep the legacy selector as a fallback for cached/older pages.
+var profileImages = [...document.querySelectorAll(
+    'header .account-menu .menu-panel a[href*="/my-profile/switch"] > img, ' +
+    '.dropdown-menu a.dropdown-item > img.skin-2d'
+ )];
 
-var profiles = [...profileEls].map(profile => ({
-    name: profile.innerText.split(" ")[0],
-    image: profile.firstChild?.src
-})).filter(a => typeof a.image !== "undefined")
+var profileEls = profileImages.map(img => img.closest('a')).filter(Boolean);
+
+function getProfileName(profile, image) {
+    if (!profile) return image.getAttribute('alt')?.trim() || '';
+
+    const structuredName = profile.querySelector('bdi, [data-profile-name], .profile-name')?.textContent?.trim();
+    if (structuredName) return structuredName;
+
+    const imageName = image.getAttribute('alt')?.trim();
+    if (imageName) return imageName;
+
+    const accessibleName = profile.getAttribute('aria-label')?.trim() || profile.getAttribute('title')?.trim();
+    if (accessibleName) return accessibleName.replace(/^(?:switch(?: to)?|profile)\s*[:·-]?\s*/i, '').trim();
+
+    return profile.textContent
+        .replace(/\s+/g, ' ')
+        .replace(/\b(?:active|selected|current)\b/gi, '')
+        .trim();
+}
+
+var profiles = profileImages.map(image => {
+    const profile = image.closest('a');
+    return {
+        name: getProfileName(profile, image),
+        image: image.currentSrc || image.src
+    };
+}).filter(profile => profile.name && profile.image);
 
 if (profiles.length > 0) {
     const imageSize = 50;
@@ -45,7 +73,17 @@ if (profiles.length > 0) {
     document.documentElement.append(modalHTML);
 
     var ctx = profilesCanvas.getContext("2d");
-    ctx.fillStyle = window.getComputedStyle(profileEls[0].closest('.dropdown-menu')).backgroundColor;
+    const profileMenu = profileEls[0].closest('.menu-panel, .dropdown-menu');
+    const menuStyle = window.getComputedStyle(profileMenu);
+    const pageStyle = window.getComputedStyle(document.body);
+    const menuBackground = menuStyle.backgroundColor;
+    const profileColor = window.getComputedStyle(profileEls[0]).color;
+    const textColor = !profileColor || profileColor === 'transparent' || /rgba\([^)]*,\s*0\s*\)$/.test(profileColor)
+        ? pageStyle.color
+        : profileColor;
+    ctx.fillStyle = !menuBackground || menuBackground === 'transparent' || /rgba\([^)]*,\s*0\s*\)$/.test(menuBackground)
+        ? pageStyle.backgroundColor
+        : menuBackground;
     ctx.fillRect(0, 0, profilesCanvas.width, profilesCanvas.height);
 
     function roundedImage(x, y, width, height, radius) {
@@ -62,50 +100,64 @@ if (profiles.length > 0) {
         ctx.closePath();
     }
 
-    profiles.forEach((profile) => {
+    let settledProfiles = 0;
+
+    function renderProfiles() {
+        const drawableProfiles = loadedProfiles.filter(Boolean);
+
+        for (let i = 0; i < drawableProfiles.length; i += maxPer) {
+            const chunk = drawableProfiles.slice(i, i + maxPer);
+
+            chunk.forEach((loadedProfile, j) => {
+                ctx.save();
+                roundedImage(60 * i + imageSize, 100 * j + imageSize, imageSize, imageSize, 10);
+                ctx.clip();
+                ctx.drawImage(
+                    loadedProfile.img,
+                    60 * i + imageSize,
+                    100 * j + imageSize,
+                    imageSize,
+                    imageSize
+                );
+                ctx.restore();
+
+                ctx.fillStyle = textColor || '#ffffff';
+                ctx.textAlign = "left";
+                ctx.textBaseline = "alphabetic";
+                var textSize = loadedProfile.name.length > 8 ? 42.5 : 47.5;
+                ctx.font = `${textSize}px Helvetica, Arial, sans-serif`;
+                ctx.fillText(loadedProfile.name, 60 * i + 125, 100 * j + 90);
+            });
+        }
+
+        const generateImageButton = document.querySelector("#generate-image");
+        if (!generateImageButton) return;
+
+        generateImageButton.dataset.bsToggle = "modal";
+        generateImageButton.dataset.bsTarget = "#profilesImageModal";
+        generateImageButton.onclick = () => {
+            const modalBody = document.querySelector("#profilesImageModal .modal-body");
+            if (modalBody && profilesCanvas.parentElement !== modalBody) modalBody.append(profilesCanvas);
+        };
+    }
+
+    function profileSettled() {
+        settledProfiles += 1;
+        if (settledProfiles !== profiles.length) return;
+
+        const fontsReady = document.fonts?.ready || Promise.resolve();
+        Promise.resolve(fontsReady).then(renderProfiles, renderProfiles);
+    }
+
+    profiles.forEach((profile, index) => {
         var img = new Image();
 
         img.onload = () => {
-            loadedProfiles.push({ img, ...profile })
+            loadedProfiles[index] = { img, ...profile };
+            profileSettled();
+        };
 
-            if (loadedProfiles.length == profiles.length) {
-                for (let i = 0; i < loadedProfiles.length; i += maxPer) {
-                    const chunk = loadedProfiles.slice(i, i + maxPer);
-
-                    chunk.forEach((loadedProfile, j) => {
-                        ctx.save();
-                        roundedImage(60 * i + imageSize, 100 * j + imageSize, imageSize, imageSize, 10);
-                        ctx.clip();
-                        ctx.drawImage(
-                            loadedProfile.img,
-                            60 * i + imageSize,
-                            100 * j + imageSize,
-                            imageSize,
-                            imageSize
-                        );
-                        ctx.restore()
-
-                        ctx.fillStyle = window.getComputedStyle(profileEls[0]).color;
-                        ctx.textAlign = "left";
-                        var textSize = 47.5;
-
-                        if (loadedProfile.name.length > 8) {
-                            textSize = 42.5;
-                        }
-
-                        ctx.font = `${textSize}px Helvetica`;
-                        ctx.fillText(loadedProfile.name, 60 * i + 125, 100 * j + 90);
-
-                        const generateImageButton = document.querySelector("#generate-image");
-                        generateImageButton.dataset.bsToggle = "modal";
-                        generateImageButton.dataset.bsTarget = "#profilesImageModal";
-                        generateImageButton.onclick = () => {
-                            document.querySelector("#profilesImageModal .modal-body").append(profilesCanvas);
-                        };
-                    })
-                }
-            }
-        }
+        img.onerror = profileSettled;
 
         img.src = profile.image;
     });

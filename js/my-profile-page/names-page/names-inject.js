@@ -31,8 +31,8 @@ const waitForSelector = (
     });
 };
 
-waitForSelector('.card.mt-3', (historyEl) => {
-    const history = [...historyEl.querySelectorAll('form')].flatMap(form => {
+waitForSelector('main form:has(input[name="task"][value="toggle-name-visibility"])', (firstNameForm) => {
+    const history = [...document.querySelectorAll('main form')].flatMap(form => {
         const task = form.querySelector('input[name="task"]')?.value;
         const hidden = form.querySelector('input[name="hidden"]')?.value;
         const submit = form.querySelector('button[name="name_index"]');
@@ -44,20 +44,10 @@ waitForSelector('.card.mt-3', (historyEl) => {
     });
     const hasVisible = history.some(name => name.visible);
 
-    const header = document.createElement('div');
-    header.className = 'card-header py-1';
-    const row = document.createElement('div');
-    row.className = 'row align-items-center';
-    const title = document.createElement('div');
-    title.className = 'col';
-    const strong = document.createElement('strong');
-    strong.textContent = 'Name History';
-    title.append(strong);
-    row.append(title);
+    const toolbar = document.createElement('div');
+    toolbar.className = 'nmce-bulk-toolbar nmce-profile-visibility-toolbar';
 
     if (history.length) {
-        const controls = document.createElement('div');
-        controls.className = 'col-auto';
         const hideAll = document.createElement('button');
         hideAll.type = 'button';
         hideAll.id = 'hideAll';
@@ -68,8 +58,7 @@ waitForSelector('.card.mt-3', (historyEl) => {
         const icon = document.createElement('i');
         icon.className = `fa-solid fa-toggle-${hasVisible ? 'on' : 'off'}`;
         hideAll.append(icon, action);
-        controls.append(hideAll);
-        row.append(controls);
+        toolbar.append(hideAll);
 
         hideAll.onclick = async () => {
             hideAll.disabled = true;
@@ -108,6 +97,7 @@ waitForSelector('.card.mt-3', (historyEl) => {
         };
     }
 
-    header.append(row);
-    historyEl.prepend(header);
+    const insertionTarget = firstNameForm.closest('table, .data-table, section, .classic-card')
+        || firstNameForm.parentElement;
+    insertionTarget.before(toolbar);
 });

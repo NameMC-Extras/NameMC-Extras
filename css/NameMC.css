@@ -1,14 +1,13 @@
 html {
-    --head-cmd: flex;
-    --servers: flex;
-    --following: flex;
-    --degrees-of-sep: flex;
-    --optifine: flex;
-    --locatorbar: flex;
+    --head-cmd: block;
+    --servers: block;
+    --following: block;
+    --optifine: block;
+    --locatorbar: block;
     --bedrock-only: contents;
 }
 
-body main {
+html.nmce-custom-page body main {
     padding-top: 1rem !important;
 }
 
@@ -27,6 +26,20 @@ body main {
 
 #skin_container {
     cursor: move
+}
+
+/* NameMC's viewer module derives 184px for OptiFine's 46x22 cape format.
+   Set it before the image loads so the native preview never flashes at its
+   intrinsic width while the module performs the same calculation. */
+form.cape-list[action*="optifine.net"] [data-preview="cape"] img {
+    width: 184px;
+}
+
+/* Legacy NameMC exposed this globally. Astro scopes the equivalent rule to
+   its own <skin-viewer>, so extension-owned canvases need the class restored. */
+html[data-theme] canvas.drop-shadow,
+html[data-theme] img.drop-shadow {
+    filter: var(--art-shadow, drop-shadow(-8px 4px 6px rgb(0 0 0 / 50%))) !important;
 }
 
 @keyframes blink {
@@ -75,6 +88,46 @@ body main {
 .skin-2d.skin-button.skinart {
     border-radius: 0 !important;
     margin: 0 !important;
+}
+
+html[data-theme] [data-profile-part="wardrobe"] [data-gallery="worn"] canvas.skinart {
+    margin: 0 !important;
+    border-radius: 0 !important;
+}
+
+/* Astro owns the visible thumbnail frame on the preview link, not its canvas.
+   Borderless mode must retain the nine-column skin-art geometry. Removing the
+   frame padding without fixing each slot lets flexbox fit a different number
+   of skins per row and destroys the artwork. */
+html[data-theme] [data-profile-part="wardrobe"] [data-gallery="worn"].nmce-skin-borders-hidden {
+    box-sizing: content-box;
+    width: 288px !important;
+    max-width: 100%;
+    margin: 6px auto !important;
+    gap: 0 !important;
+}
+
+html[data-theme] [data-profile-part="wardrobe"] [data-gallery="worn"].nmce-skin-borders-hidden > a[data-preview="skin"] {
+    box-sizing: border-box;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+
+html[data-theme] [data-profile-part="wardrobe"] [data-gallery="worn"].nmce-skin-borders-hidden > a[data-preview="skin"] > canvas {
+    display: block;
+    width: 32px !important;
+    height: 32px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
 }
 
 [data-bs-theme=light] #settingsModal button {
@@ -287,13 +340,15 @@ body main {
     background-color: rgb(var(--ne-btn-rgb)) !important;
 }
 
-select {
-    color: var(--bs-body-color) !important;
-    accent-color: var(--bs-body-color) !important;
+html[data-theme] select {
+    color: var(--ink) !important;
+    background-color: var(--panel) !important;
+    accent-color: var(--primary) !important;
 }
 
-select * {
-    background: var(--bs-body-bg) !important;
+html[data-theme] select option {
+    color: var(--ink) !important;
+    background: var(--panel) !important;
 }
 
 .customTheme * {
@@ -304,16 +359,15 @@ select * {
     color: inherit;
 }
 
-.copy-button .fa-copy {
-    color: var(--bs-body-color) !important;
+.copy-button,
+[data-nmce-copy-icon="true"],
+.copy-button .fa-copy,
+[data-nmce-copy-icon="true"] .fa-copy {
+    color: var(--ink, var(--bs-body-color)) !important;
 }
 
 .mb-3:has(.head-command) {
     display: var(--head-cmd);
-}
-
-.mb-3:has(a[href*=degrees_of_separation]) {
-    display: var(--degrees-of-sep);
 }
 
 .mb-3:has(.server-icon) {
@@ -330,6 +384,34 @@ select * {
 
 .card.mb-3:has(> .card-body > .copy-button[style*='background-color']) {
     display: var(--locatorbar);
+}
+
+/* Current Astro profile sections (stable semantic classes). */
+main article.profile section.head-command {
+    display: var(--head-cmd);
+}
+
+main article.profile section.favorite-servers {
+    display: var(--servers);
+}
+
+main article.profile section.capes:has(form[action*="optifine.net"]) {
+    display: var(--optifine);
+}
+
+main article.profile section.locator {
+    display: var(--locatorbar);
+}
+
+/* Stable markers applied by page-injector.js to current Astro profile DOM.
+   These avoid depending on build-specific data-astro IDs or old Bootstrap
+   wrappers while preserving the legacy selectors above as fallbacks. */
+.nmce-hidden-head-command,
+.nmce-hidden-favorite-servers,
+.nmce-hidden-following,
+.nmce-hidden-locator-bar,
+.nmce-hidden-optifine {
+    display: none !important;
 }
 
 [data-on-java] {
@@ -478,13 +560,13 @@ html:has(#settingsModal.show) .modal-backdrop {
     box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.6);
 }
 
-html:not(.customTheme) .custom-theme-section {
+html:not(:is(.customTheme, .customThemeAstro)) .custom-theme-section {
     display: none;
 }
 
-[data-bs-theme=light]:not(.customTheme) #lightTheme,
-[data-bs-theme=dark]:not(.customTheme) #darkTheme,
-.customTheme #customTheme {
+[data-bs-theme=light]:not(:is(.customTheme, .customThemeAstro)) #lightTheme,
+[data-bs-theme=dark]:not(:is(.customTheme, .customThemeAstro)) #darkTheme,
+:is(.customTheme, .customThemeAstro) #customTheme {
     z-index: 1;
     box-shadow: 0 0 0 2px rgb(var(--ne-btn-rgb, var(--bs-primary-rgb)));
 }
@@ -583,14 +665,45 @@ a:has([class*=fa-eye]) {
 }
 
 #markAllRead {
-    color: var(--bs-body-color) !important;
+    color: var(--ink, var(--bs-body-color)) !important;
     opacity: 0.75;
-    float: right;
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+    width: auto !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    line-height: 1 !important;
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
     transition: color 200ms linear, opacity 200ms linear;
 }
 
-#markAllRead:hover {
+html[data-theme] header .account-menu .nmce-switch-profile-heading {
+    box-sizing: border-box;
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: nowrap !important;
+    gap: var(--space-3);
+    width: 100%;
+    min-width: 0;
+    white-space: nowrap;
+}
+
+html[data-theme] header .account-menu .nmce-switch-profile-label {
+    min-width: 0;
+    white-space: nowrap;
+}
+
+#markAllRead:hover,
+#markAllRead:focus-visible {
+    color: var(--emphasis, var(--ink)) !important;
     opacity: 1;
+    background: transparent !important;
+    box-shadow: none !important;
 }
 
 #captchaModal {
@@ -621,7 +734,7 @@ a:has([class*=fa-eye]) {
 }
 
 .jscolor-picker-border {
-    background: var(--bs-body-bg) !important;
+    background: var(--panel, var(--bs-body-bg)) !important;
     border: 1px solid rgba(255, 255, 255, 0.25) !important;
 }
 
@@ -630,6 +743,13 @@ a:has([class*=fa-eye]) {
 }
 .nmce-hide-no-cape {
   display: none !important;
+}
+
+/* NameMC server-renders the unconditional Play control with `hidden` and its
+   native custom element normally reveals it. Extras replaces that element, so
+   expose Play at first paint instead of waiting for skinview3d to initialize. */
+html[data-theme] skin-viewer.viewer :is(#play-pause-btn, [data-play])[hidden] {
+    display: grid !important;
 }
 
 .card-header.nmce-tools-header {
@@ -650,35 +770,892 @@ a:has([class*=fa-eye]) {
     margin-left: auto;
 }
 
-/* NameMC's Astro frontend does not include Bootstrap's modal runtime. */
+.nmce-cape-order-toggle {
+    width: 1.75rem;
+    height: 1.75rem;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    padding: 0;
+    color: var(--muted, inherit);
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-sm, 0.25rem);
+    cursor: pointer;
+    opacity: 0.65;
+}
+
+.nmce-cape-order-toggle:hover,
+.nmce-cape-order-toggle:focus-visible,
+.nmce-cape-order-toggle[aria-pressed="true"] {
+    color: var(--accent, inherit);
+    background: var(--soft, rgba(127, 127, 127, 0.12));
+    opacity: 1;
+}
+
+.nmce-cape-reorder-active :is(.cape-list, .card-body),
+.nmce-cape-reorder-active :is(.cape-list, .card-body) > a,
+.nmce-cape-reorder-active :is(.cape-list, .card-body) > a * {
+    cursor: grab;
+}
+
+.nmce-cape-reorder-active :is(.cape-list, .card-body) > a {
+    user-select: none;
+    touch-action: none;
+    -webkit-user-drag: none;
+}
+
+.nmce-cape-reorder-active :is(.cape-list, .card-body):has(.nmce-cape-order-dragging),
+.nmce-cape-reorder-active :is(.cape-list, .card-body):has(.nmce-cape-order-dragging) * {
+    cursor: grabbing !important;
+}
+
+.nmce-cape-order-dragging {
+    opacity: 0.72;
+    transform: scale(0.97);
+    transition: transform 80ms ease, opacity 80ms ease;
+}
+
+html[data-theme] .classic-card > .nmce-tools-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+}
+
+html[data-theme] .classic-card > .nmce-tools-header .nmce-header-controls {
+    font-size: var(--text-body, 1rem);
+    font-weight: 400;
+}
+
+/* Extension cape providers use the same semantic structure as Profile.astro.
+   Astro's generated scope attribute cannot be added to injected nodes, so
+   mirror only the native cape-list geometry here. */
+html[data-theme] [data-profile-part="wardrobe"] section.capes[data-nmce-cape-card] > .nmce-injected-cape-list {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: flex-start;
+    width: min(100%, 324px);
+    margin: 6px auto;
+    padding: 0;
+}
+
+html[data-theme] .nmce-injected-cape-list > a {
+    box-sizing: content-box;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 64px;
+    margin: 2px;
+    padding: 3px;
+    overflow: hidden;
+    background: var(--art-grid) 0 0 / 22px 22px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm, var(--radius));
+    color: inherit;
+}
+
+html[data-theme] .nmce-injected-cape-list > a:is(:hover, :focus-visible) {
+    background-color: var(--soft);
+    border-color: var(--line);
+    text-decoration: none;
+}
+
+html[data-theme] .nmce-injected-cape-list > a:is(.wearing, .skin-button-selected) {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 1px var(--primary);
+}
+
+html[data-theme] .nmce-injected-cape-list > a > canvas {
+    display: block;
+    width: 40px;
+    height: 64px;
+    margin: 0;
+    border-radius: calc(var(--radius-sm, 0.25rem) / 2);
+}
+
+/* ---- NameMC Astro compatibility ----
+   Astro has its own design tokens and no Bootstrap component runtime. */
 html[data-theme] .nmce-settings-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     color: inherit;
     background: none;
     border: 0;
     cursor: pointer;
+    padding: var(--space-2) 0 var(--space-2) var(--space-2);
+    font-size: 1rem;
+    line-height: 1.5;
 }
 
-html[data-theme] #settingsModal {
+/* Smooth Astro's native Popover API surfaces (country, Discord, etc.). The
+   discrete display/overlay transitions allow the closing animation to finish
+   before the browser removes the popover from the top layer. */
+html[data-theme] [popover] {
+    opacity: 0;
+    transform: translateY(-0.3rem) scale(0.97);
+    transform-origin: top center;
+    transition:
+        opacity 140ms ease,
+        transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+        display 160ms allow-discrete,
+        overlay 160ms allow-discrete;
+}
+
+html[data-theme] [popover]:popover-open {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+}
+
+@starting-style {
+    html[data-theme] [popover]:popover-open {
+        opacity: 0;
+        transform: translateY(-0.3rem) scale(0.97);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[data-theme] [popover] {
+        transition-duration: 0.01ms;
+    }
+}
+
+html[data-theme] header .sections > [data-extras-page] {
+    padding: var(--space-2);
+    color: inherit;
+}
+
+html[data-theme] header .sections > [data-extras-page]:hover {
+    color: var(--nav-hover, var(--link-hover));
+}
+
+html[data-theme] header .sections > [data-extras-page][aria-current] {
+    color: var(--emphasis);
+}
+
+/* Cape gallery captions are links. Astro's card rule intentionally inherits
+   text color, so restore the shared link accent for the cape name itself. */
+html[data-theme] main a[data-flush="true"][href^="/cape/"] > .caption {
+    color: var(--accent, var(--primary)) !important;
+}
+
+html[data-theme] main a[data-flush="true"][href^="/cape/"]:hover > .caption {
+    color: var(--link-hover, var(--accent, var(--primary))) !important;
+}
+
+/* Our generic Bootstrap `.row` bridge otherwise outranks Astro's scoped
+   footer grid. Reassert the permanent Astro layout and include the Extras
+   credit as an equal-sized footer item. */
+html[data-theme] footer .links.row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    gap: 0 var(--space-6);
+    padding-block: var(--space-2);
+    text-align: center;
+}
+
+html[data-theme] footer .links.row > * {
+    min-width: 0;
+    padding-block: var(--space-1);
+    font-size: var(--text-caption);
+    line-height: 1.1875rem;
+    overflow-wrap: anywhere;
+}
+
+html[data-theme] footer [data-nmce-credit] {
+    display: block;
+}
+
+@media (min-width: 556px) {
+    html[data-theme] footer .links.row {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 1080px) {
+    html[data-theme] footer .links.row {
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+}
+
+/* Bootstrap-shaped controls created by NameMC Extras. NameMC's Astro pages no
+   longer ship Bootstrap, so these classes need a small token-based bridge. */
+html[data-theme] .card {
+    color: var(--ink);
+    background: var(--panel);
+    border: 1px solid var(--panel-border, var(--line));
+    border-radius: var(--radius, .5rem);
+    overflow: hidden;
+}
+
+html[data-theme] .card-header {
+    padding: var(--card-header-padding, .5rem .75rem);
+    color: var(--ink);
+    background: var(--panel-tint);
+    border-bottom: 1px solid var(--line);
+}
+
+html[data-theme] .card-body {
+    padding: var(--card-padding, 1rem);
+}
+
+html[data-theme] .card .checkered {
+    background: var(--art-grid) 0 0 / 46px 46px;
+    image-rendering: pixelated;
+}
+
+html[data-theme] .card .checkered > * {
+    image-rendering: auto;
+}
+
+html[data-theme] :is(.form-control, .form-select) {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: var(--control-padding, .5rem .75rem);
+    color: var(--ink);
+    background: var(--panel);
+    border: 1px solid var(--field-border, var(--line));
+    border-radius: var(--radius, .5rem);
+    font: inherit;
+}
+
+html[data-theme] :is(.form-control, .form-select):focus {
+    border-color: var(--field-focus, var(--primary));
+    box-shadow: var(--focus-ring, 0 0 0 .2rem color-mix(in srgb, var(--primary) 25%, transparent));
+    outline: 0;
+}
+
+html[data-theme] .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1, .25rem);
+    padding: var(--control-padding, .5rem .75rem);
+    color: var(--ink);
+    background: var(--tile);
+    border: 1px solid var(--field-border, var(--line));
+    border-radius: var(--radius, .5rem);
+    font: inherit;
+    line-height: 1.25;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+html[data-theme] .btn:hover {
+    color: var(--emphasis);
+    background: var(--soft);
+}
+
+html[data-theme] .btn-primary {
+    color: var(--on-solid, #fff);
+    background: var(--primary);
+    border-color: var(--primary);
+}
+
+html[data-theme] .btn-primary:hover {
+    color: var(--on-solid, #fff);
+    background: color-mix(in srgb, var(--primary) 82%, var(--ink));
+}
+
+html[data-theme] .btn-secondary {
+    color: var(--on-solid, #fff);
+    background: var(--secondary);
+    border-color: var(--secondary);
+}
+
+html[data-theme] .btn-secondary:hover {
+    color: var(--on-solid, #fff);
+    background: var(--secondary-hover, color-mix(in srgb, var(--secondary) 82%, var(--ink)));
+    border-color: var(--secondary-hover, var(--secondary));
+}
+
+html[data-theme] :is(.btn-outline-primary, .btn-outline-secondary, .bg-body-tertiary) {
+    color: var(--ink);
+    background: var(--tile);
+    border-color: var(--field-border, var(--line));
+}
+
+html[data-theme] .btn-warning {
+    color: #212529;
+    background: var(--warning, #ffc107);
+    border-color: var(--warning, #ffc107);
+}
+
+html[data-theme] .btn-danger {
+    color: #fff;
+    background: var(--danger, #dc3545);
+    border-color: var(--danger, #dc3545);
+}
+
+html[data-theme] :is(.text-muted, .text-body-secondary) {
+    color: var(--muted) !important;
+}
+
+html[data-theme] .text-primary {
+    color: var(--primary) !important;
+}
+
+html[data-theme] .dropdown-menu {
+    color: var(--ink);
+    background: var(--panel);
+    border: 1px solid var(--panel-border, var(--line));
+    border-radius: var(--radius, .5rem);
+    box-shadow: var(--shadow-menu, 0 .5rem 1rem #0003);
+}
+
+/* NameMC's Astro dropdowns are native <details> elements, while extension
+   dropdowns retain Bootstrap-shaped `.dropdown-menu.show` markup. Give both
+   systems the same compact motion without changing their positioning logic. */
+@media (prefers-reduced-motion: no-preference) {
+    html[data-theme] details[data-dropdown] > summary,
+    html[data-theme] details.account-menu > summary {
+        transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+    }
+
+    html[data-theme] :is(.menu-panel, .dropdown-menu) :is(a, button, summary) {
+        transition: color 120ms ease, background-color 120ms ease, opacity 120ms ease;
+    }
+
+    html[data-theme] details[data-dropdown][open] > .menu-panel,
+    html[data-theme] details.account-menu[open] > .menu-panel,
+    html[data-theme] .dropdown-menu.show {
+        transform-origin: top center;
+        animation: nmce-menu-enter 170ms cubic-bezier(.2, .8, .2, 1) both;
+        will-change: opacity, transform;
+    }
+
+    html[data-theme] details[data-dropdown="end"][open] > .menu-panel,
+    html[data-theme] details.account-menu[open] > .menu-panel {
+        transform-origin: top right;
+    }
+
+    html[data-theme] details[data-dropdown="start"][open] > .menu-panel {
+        transform-origin: top left;
+    }
+
+    html[data-theme] details > summary :is(.fa-chevron-down, .fa-caret-down) {
+        transition: transform 170ms cubic-bezier(.2, .8, .2, 1);
+    }
+
+    html[data-theme] details[open] > summary :is(.fa-chevron-down, .fa-caret-down) {
+        transform: rotate(180deg);
+    }
+}
+
+@keyframes nmce-menu-enter {
+    from {
+        opacity: 0;
+        transform: translateY(-.375rem) scale(.975);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+/* The account menu is intrinsically sized by Astro. Extension-injected menu
+   entries can otherwise collapse the scrollable profile list to zero width. */
+html[data-theme] header .account-menu > .menu-panel {
+    box-sizing: border-box;
+    width: max-content;
+    min-width: min(14rem, calc(100vw - 2rem));
+    max-width: calc(100vw - 2rem);
+    overflow-x: hidden;
+}
+
+html[data-theme] header .account-menu .switches {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+html[data-theme] header .account-menu .switches > a {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+}
+
+html[data-theme] header .account-menu > .menu-panel > * {
+    box-sizing: border-box;
+    max-width: 100%;
+}
+
+html[data-theme] header .account-menu .switches > a > bdi {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+html[data-theme] .skin-button-selected {
+    background: var(--primary) !important;
+    box-shadow: 0 0 6px var(--primary) !important;
+}
+
+html[data-theme].customThemeAstro * {
+    accent-color: var(--primary);
+}
+
+/* Layout/utilities used by extension-generated markup. Astro intentionally
+   ships none of Bootstrap's utility layer, but these class names remain in the
+   extension's custom pages and injected cards. */
+html[data-theme] .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+html[data-theme] :is(.col, .col-auto, [class*="col-"]) {
+    box-sizing: border-box;
+    min-width: 0;
+}
+
+html[data-theme] .col { flex: 1 1 0; }
+html[data-theme] .col-auto { flex: 0 0 auto; }
+html[data-theme] .col-3 { flex: 0 0 calc(25% - var(--space-2)); }
+html[data-theme] .col-4 { flex: 0 0 calc(33.333% - var(--space-2)); }
+html[data-theme] .col-6 { flex: 0 0 calc(50% - var(--space-2)); }
+html[data-theme] .col-12 { flex: 0 0 100%; }
+html[data-theme] .gx-2,
+html[data-theme] .g-2 { gap: var(--space-2); }
+html[data-theme] .g-1 { gap: var(--space-1); }
+
+html[data-theme] .d-flex { display: flex !important; }
+html[data-theme] .d-grid { display: grid !important; }
+html[data-theme] .d-block { display: block !important; }
+html[data-theme] .d-inline { display: inline !important; }
+html[data-theme] .d-inline-block { display: inline-block !important; }
+html[data-theme] .d-none { display: none !important; }
+html[data-theme] .flex-column { flex-direction: column !important; }
+html[data-theme] .flex-wrap { flex-wrap: wrap !important; }
+html[data-theme] .flex-grow-1 { flex-grow: 1 !important; }
+html[data-theme] .justify-content-center { justify-content: center !important; }
+html[data-theme] .justify-content-between { justify-content: space-between !important; }
+html[data-theme] .align-items-center { align-items: center !important; }
+html[data-theme] .align-items-start { align-items: flex-start !important; }
+html[data-theme] .align-self-center { align-self: center !important; }
+html[data-theme] .gap-1 { gap: var(--space-1) !important; }
+html[data-theme] .gap-2 { gap: var(--space-2) !important; }
+html[data-theme] .gap-3 { gap: var(--space-3) !important; }
+
+html[data-theme] .position-relative { position: relative !important; }
+html[data-theme] .position-absolute { position: absolute !important; }
+html[data-theme] .top-0 { top: 0 !important; }
+html[data-theme] .bottom-0 { bottom: 0 !important; }
+html[data-theme] .start-0 { inset-inline-start: 0 !important; }
+html[data-theme] :is(.end-0, .right-0) { inset-inline-end: 0 !important; }
+
+html[data-theme] .text-center { text-align: center !important; }
+html[data-theme] .text-start { text-align: start !important; }
+html[data-theme] .text-end { text-align: end !important; }
+html[data-theme] .text-nowrap { white-space: nowrap !important; }
+html[data-theme] .text-truncate,
+html[data-theme] .text-ellipsis { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+html[data-theme] .font-monospace { font-family: var(--mono) !important; }
+html[data-theme] .small { font-size: var(--text-sm) !important; }
+
+html[data-theme] :is(.m-0, .my-0, .mt-0) { margin-top: 0 !important; }
+html[data-theme] :is(.m-0, .my-0, .mb-0) { margin-bottom: 0 !important; }
+html[data-theme] .m-1 { margin: var(--space-1) !important; }
+html[data-theme] .m-2 { margin: var(--space-2) !important; }
+html[data-theme] .mx-auto { margin-inline: auto !important; }
+html[data-theme] .mx-1 { margin-inline: var(--space-1) !important; }
+html[data-theme] .my-2 { margin-block: var(--space-2) !important; }
+html[data-theme] .mt-1 { margin-top: var(--space-1) !important; }
+html[data-theme] .mt-2 { margin-top: var(--space-2) !important; }
+html[data-theme] .mt-3 { margin-top: var(--space-4) !important; }
+html[data-theme] .mb-1 { margin-bottom: var(--space-1) !important; }
+html[data-theme] .mb-2 { margin-bottom: var(--space-2) !important; }
+html[data-theme] .mb-3 { margin-bottom: var(--space-4) !important; }
+html[data-theme] .ms-auto { margin-inline-start: auto !important; }
+html[data-theme] .me-1 { margin-inline-end: var(--space-1) !important; }
+html[data-theme] .p-0 { padding: 0 !important; }
+html[data-theme] .p-1 { padding: var(--space-1) !important; }
+html[data-theme] .p-2 { padding: var(--space-2) !important; }
+html[data-theme] .p-3 { padding: var(--space-3) !important; }
+html[data-theme] .p-4 { padding: var(--space-4) !important; }
+html[data-theme] .px-0 { padding-inline: 0 !important; }
+html[data-theme] .px-1 { padding-inline: var(--space-1) !important; }
+html[data-theme] .px-2 { padding-inline: var(--space-2) !important; }
+html[data-theme] .px-3 { padding-inline: var(--space-3) !important; }
+html[data-theme] .px-4 { padding-inline: var(--space-4) !important; }
+html[data-theme] .py-1 { padding-block: var(--space-1) !important; }
+html[data-theme] .py-2 { padding-block: var(--space-2) !important; }
+html[data-theme] .py-4 { padding-block: var(--space-4) !important; }
+
+html[data-theme] .w-100 { width: 100% !important; }
+html[data-theme] .h-100 { height: 100% !important; }
+html[data-theme] .overflow-hidden { overflow: hidden !important; }
+html[data-theme] .overflow-auto { overflow: auto !important; }
+html[data-theme] .rounded { border-radius: var(--radius) !important; }
+html[data-theme] .rounded-top { border-radius: var(--radius) var(--radius) 0 0 !important; }
+html[data-theme] .border { border: 1px solid var(--line) !important; }
+html[data-theme] .border-top { border-top: 1px solid var(--line) !important; }
+
+html[data-theme] .input-group,
+html[data-theme] .field-group {
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+}
+
+html[data-theme] .input-group > :not(:first-child) {
+    margin-inline-start: -1px;
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+}
+
+html[data-theme] .input-group > :not(:last-child) {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+}
+
+html[data-theme] .input-group > :is(input, .form-control) { flex: 1 1 auto; }
+html[data-theme] .btn-sm { padding: var(--control-padding-sm); font-size: var(--text-sm); }
+html[data-theme] .btn-icon { width: 36px; height: 36px; padding: 0; }
+
+html[data-theme] .progress {
+    background: var(--tile);
+    border-radius: var(--radius-pill);
+    overflow: hidden;
+}
+
+html[data-theme] .progress-bar {
+    height: 100%;
+    background: var(--primary);
+    transition: width .2s ease;
+}
+
+html[data-theme] .table { width: 100%; border-collapse: collapse; }
+html[data-theme] .table td,
+html[data-theme] .table th { padding: var(--space-1) var(--space-2); }
+
+@media (min-width: 764px) {
+    html[data-theme] .col-md-2 { flex: 0 0 calc(16.666% - var(--space-2)); }
+    html[data-theme] .col-md-4 { flex: 0 0 calc(33.333% - var(--space-2)); }
+    html[data-theme] .col-md-6 { flex: 0 0 calc(50% - var(--space-2)); }
+    html[data-theme] .col-md-auto { flex: 0 0 auto; }
+    html[data-theme] .d-md-flex { display: flex !important; }
+    html[data-theme] .d-md-none { display: none !important; }
+}
+
+@media (min-width: 1080px) {
+    html[data-theme] .col-lg-2 { flex: 0 0 calc(16.666% - var(--space-2)); }
+    html[data-theme] .col-lg-3 { flex: 0 0 calc(25% - var(--space-2)); }
+    html[data-theme] .col-lg-4 { flex: 0 0 calc(33.333% - var(--space-2)); }
+    html[data-theme] .col-lg-6 { flex: 0 0 calc(50% - var(--space-2)); }
+    html[data-theme] .col-lg-auto { flex: 0 0 auto; }
+    html[data-theme] .d-lg-block { display: block !important; }
+    html[data-theme] .d-lg-none { display: none !important; }
+}
+
+html[data-theme] .nmce-bulk-toolbar {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    margin-block: var(--space-3);
+}
+
+html[data-theme] .nmce-profile-visibility-toolbar {
+    justify-content: flex-end;
+    padding-inline: var(--space-2);
+    margin-block: 0 var(--space-2);
+    box-sizing: border-box;
+}
+
+html[data-theme] .nmce-profile-visibility-toolbar .nmce-bulk-toggle:is(:hover, :focus-visible) {
+    color: var(--link-hover, var(--accent));
+    background: transparent;
+}
+
+html[data-theme] .gallery-header > .nmce-gallery-bulk-toggle {
+    flex: none;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    line-height: inherit;
+    background: transparent;
+    border: 0;
+}
+
+html[data-theme] .gallery-header > .nmce-gallery-bulk-toggle:is(:hover, :focus-visible) {
+    color: var(--link-hover, var(--accent));
+    background: transparent;
+}
+
+/* The extension action belongs to NameMC's native following-page action row.
+   The injected node cannot receive Astro's build-specific scope attribute, so
+   supply the stable layout and warning-button contract here. */
+html[data-theme] #bulk-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    width: 100%;
+}
+
+html[data-theme] #bulk-actions > hr {
+    flex: 0 0 100%;
+    width: 100%;
+}
+
+html[data-theme] #unfollow-non-followers-trigger.button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--control-padding);
+    color: #212529;
+    background: var(--warning, #ffc107);
+    border: 1px solid var(--warning, #ffc107);
+    border-radius: var(--radius);
+    font: inherit;
+    line-height: var(--leading);
+    cursor: pointer;
+}
+
+html[data-theme] #unfollow-non-followers-trigger.button:hover,
+html[data-theme] #unfollow-non-followers-trigger.button:focus-visible {
+    background: color-mix(in srgb, var(--warning, #ffc107) 82%, var(--ink));
+    border-color: color-mix(in srgb, var(--warning, #ffc107) 82%, var(--ink));
+}
+
+html[data-theme] .nmce-bulk-controls {
+    display: flex;
+    align-items: center;
+}
+
+html[data-theme] .nmce-bulk-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+    color: var(--ink);
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius);
+    font: inherit;
+    line-height: inherit;
+    cursor: pointer;
+}
+
+html[data-theme] .nmce-bulk-toggle:hover,
+html[data-theme] .nmce-bulk-toggle:focus-visible {
+    color: var(--emphasis);
+    background: var(--tile);
+}
+
+html[data-theme] .nmce-bulk-toggle:disabled {
+    color: var(--muted);
+    cursor: wait;
+}
+
+html[data-theme] .nmce-emoji-search {
+    margin-block: var(--space-4);
+}
+
+html[data-theme] .nmce-emoji-search #filterDropdown {
+    flex: 0 0 5rem;
+    width: 5rem;
+}
+
+html[data-theme] .nmce-emoji-results > p {
+    flex: 0 0 100%;
+    width: 100%;
+}
+
+html[data-theme] button.nmce-emoji-card {
+    appearance: none;
+    padding: 0;
+    color: var(--ink);
+    font: inherit;
+    text-align: center;
+    overflow: hidden;
+}
+
+html[data-theme] .nmce-emoji-card > .card-heading.gallery-header {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+}
+
+html[data-theme] .nmce-emoji-card .symbol {
+    min-height: 8rem;
+    place-items: center;
+    position: relative;
+    display: grid;
+}
+
+html[data-theme] .nmce-emoji-card .symbol > .badge {
+    position: absolute;
+    inset: var(--space-1) auto auto var(--space-1);
+}
+
+/* Astro does not define Bootstrap modal classes. A complete base component
+   prevents injected dialogs from appearing as ordinary page content and keeps
+   every extension modal visually consistent. */
+html[data-theme] .modal {
     display: none;
     position: fixed;
     inset: 0;
     z-index: 2147483646;
     overflow: auto;
-    padding: 1rem;
+    padding: var(--space-4, 1rem);
+    color: var(--ink, inherit);
+    font-family: var(--font-ui, system-ui, sans-serif);
+    font-size: var(--text-body, 1rem);
+    line-height: var(--leading, 1.5);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 180ms ease, visibility 0s linear 180ms;
+}
+
+html[data-theme] .modal.nmce-modal-open {
+    display: block;
+}
+
+html[data-theme] .modal.nmce-modal-open.show {
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0s;
+}
+
+html[data-theme] .modal .modal-dialog {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: min(720px, calc(100vw - 2rem)) !important;
+    min-height: calc(100vh - 2rem);
+    margin: 0 auto !important;
+    opacity: 0;
+    transform: translateY(.75rem) scale(.985);
+    transition: opacity 180ms ease, transform 180ms ease;
+}
+
+html[data-theme] .modal .modal-dialog.modal-xl {
+    width: min(1200px, calc(100vw - 2rem)) !important;
+}
+
+html[data-theme] .modal.show .modal-dialog {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+}
+
+html[data-theme] .modal .modal-content {
+    width: 100%;
+    max-height: calc(100vh - 2rem);
+    color: var(--ink, inherit);
+    background: var(--panel, var(--page));
+    border: 1px solid var(--panel-border, var(--line));
+    border-radius: var(--radius, .5rem);
+    box-shadow: var(--shadow-dialog, 0 1rem 3rem #0006);
+    overflow: hidden;
+}
+
+html[data-theme] .modal :is(.modal-header, .modal-footer) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3, .75rem);
+    padding: var(--space-4, 1rem);
+}
+
+html[data-theme] .modal .modal-header {
+    border-bottom: 1px solid var(--line);
+}
+
+html[data-theme] .modal .modal-footer {
+    justify-content: flex-end;
+    border-top: 1px solid var(--line);
+}
+
+html[data-theme] .modal .modal-footer > :only-child {
+    margin: 0;
+}
+
+html[data-theme] .modal .modal-title {
+    margin: 0;
+    color: var(--emphasis, var(--ink));
+    font: 600 var(--text-lg, 1.125rem)/1.2 var(--font-heading, var(--font-ui, system-ui, sans-serif));
+}
+
+html[data-theme] .modal .modal-header > button {
+    margin-inline-start: auto;
+    padding: var(--space-2, .5rem);
+    color: var(--ink);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+
+html[data-theme] .modal .modal-body {
+    padding: var(--space-4, 1rem);
+    overflow: auto;
+}
+
+html[data-theme] .modal :is(.form-control, .form-select) {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: var(--control-padding, .5rem .75rem);
+    color: var(--ink);
+    background: var(--panel);
+    border: 1px solid var(--field-border, var(--line));
+    border-radius: var(--radius, .5rem);
+    font: inherit;
+}
+
+html[data-theme] .modal :is(.form-control, .form-select):focus {
+    border-color: var(--field-focus, var(--primary));
+    box-shadow: var(--focus-ring, 0 0 0 .2rem color-mix(in srgb, var(--primary) 25%, transparent));
+    outline: 0;
+}
+
+html[data-theme] .modal .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1, .25rem);
+    padding: var(--control-padding, .5rem .75rem);
+    color: var(--on-solid, #fff);
+    background: var(--secondary, var(--primary));
+    border: 1px solid transparent;
+    border-radius: var(--radius, .5rem);
+    font: inherit;
+    cursor: pointer;
+}
+
+html[data-theme] .modal .btn-primary {
+    background: var(--primary);
+}
+
+html[data-theme] #settingsModal {
+    overflow: hidden;
 }
 
 html[data-theme] #settingsModal .modal-dialog {
-    width: min(720px, calc(100vw - 2rem));
-    max-height: calc(100vh - 2rem);
-    margin: 0 auto;
+    width: min(1200px, calc(100vw - 2rem)) !important;
+    min-height: 0;
+    height: 100%;
 }
 
 html[data-theme] #settingsModal .modal-content {
-    color: var(--ink, inherit);
-    background: var(--panel, var(--bs-body-bg));
-    border: 1px solid var(--panel-border, currentColor);
-    border-radius: var(--radius, .5rem);
-    overflow: hidden;
+    display: flex;
+    flex-direction: column;
 }
 
 html[data-theme] #settingsModal .modal-header,
@@ -694,9 +1671,205 @@ html[data-theme] #settingsModal .modal-header .btn-close {
 }
 
 html[data-theme] #settingsModal .modal-body {
-    max-height: calc(100vh - 10rem);
-    padding: 1rem;
+    min-height: 0;
+    max-height: none;
     overflow: auto;
+}
+
+html[data-theme] #settingsModal details.card {
+    margin-bottom: var(--space-4);
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+
+html[data-theme] #settingsModal .card-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--card-header-padding);
+    background: var(--panel-tint);
+    border-bottom: 1px solid var(--line);
+    color: var(--ink);
+}
+
+html[data-theme] #settingsModal .card-header .ms-auto {
+    margin-inline-start: auto;
+}
+
+html[data-theme] #settingsModal .card-body {
+    padding: var(--card-padding);
+}
+
+html[data-theme] #settingsModal :is(.text-muted, .form-text) {
+    color: var(--muted) !important;
+}
+
+html[data-theme] #settingsModal :is(.form-control, .form-select) {
+    font: var(--text-body)/var(--leading) var(--font-ui);
+}
+
+html[data-theme] #settingsModal :is(.form-control, .form-select):focus {
+    border-color: var(--field-focus);
+    box-shadow: var(--focus-ring);
+    outline: 0;
+}
+
+html[data-theme] #settingsModal .input-group {
+    display: flex;
+    align-items: stretch;
+    margin-bottom: var(--space-2);
+}
+
+html[data-theme] #settingsModal .input-group-text {
+    display: flex;
+    align-items: center;
+    min-width: 7rem;
+    padding: var(--control-padding);
+    background: var(--tile);
+    border: 1px solid var(--field-border);
+    border-radius: var(--radius) 0 0 var(--radius);
+}
+
+html[data-theme] #settingsModal .input-group > :not(:first-child) {
+    margin-inline-start: -1px;
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+}
+
+html[data-theme] #settingsModal .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    padding: var(--control-padding);
+    color: var(--on-solid);
+    background: var(--secondary);
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    text-decoration: none;
+}
+
+html[data-theme] #skinArtModal .modal-content,
+html[data-theme] #profilesImageModal .modal-content {
+    width: fit-content;
+    max-width: 100%;
+}
+
+html[data-theme] #skinArtModal .row {
+    display: grid;
+    gap: var(--space-3, .75rem);
+}
+
+html[data-theme] #skinArtModal hr {
+    border: 0;
+    border-top: 1px solid var(--line);
+}
+
+html[data-theme] #skinArtModal .text-center {
+    text-align: center;
+}
+
+html[data-theme] #settingsModal :is(.btn-primary, #customTheme) {
+    background: var(--primary);
+}
+
+html[data-theme] #settingsModal :is(.btn-light, .btn-outline-secondary, .bg-body-tertiary) {
+    color: var(--ink);
+    background: var(--tile);
+    border-color: var(--field-border);
+}
+
+html[data-theme] #settingsModal .btn-dark {
+    color: #fff;
+    background: #212529;
+}
+
+html[data-theme] #settingsModal .btn-group {
+    display: flex;
+    width: 100%;
+}
+
+html[data-theme] #settingsModal .btn-group > * {
+    flex: 1;
+    border-radius: 0;
+}
+
+html[data-theme] #settingsModal .btn-group > :first-child {
+    border-start-start-radius: var(--radius);
+    border-end-start-radius: var(--radius);
+}
+
+html[data-theme] #settingsModal .btn-group > :last-child {
+    border-start-end-radius: var(--radius);
+    border-end-end-radius: var(--radius);
+}
+
+html[data-theme] #settingsModal .settings-toggle .form-check-input {
+    appearance: none;
+    position: relative;
+    width: 2.5rem;
+    height: 1.25rem;
+    padding: 0;
+    background: var(--line);
+    border: 1px solid var(--field-border);
+    border-radius: var(--radius-pill);
+}
+
+html[data-theme] #settingsModal .settings-toggle .form-check-input::before {
+    content: "";
+    position: absolute;
+    top: 1px;
+    left: 1px;
+    width: calc(1.25rem - 4px);
+    height: calc(1.25rem - 4px);
+    background: var(--on-solid);
+    border-radius: 50%;
+    transition: transform .15s ease;
+}
+
+html[data-theme] #settingsModal .settings-toggle .form-check-input:checked {
+    background: var(--primary);
+    border-color: var(--primary);
+}
+
+html[data-theme] #settingsModal .settings-toggle .form-check-input:checked::before {
+    transform: translateX(1.25rem);
+}
+
+html[data-theme] #settingsModal .dropdown-menu {
+    display: none;
+    padding: var(--space-3);
+    color: var(--ink);
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-menu);
+}
+
+html[data-theme] #settingsModal .dropdown-menu.show {
+    display: block;
+}
+
+html[data-theme] #settingsModal .w-100 {
+    width: 100%;
+}
+
+html[data-theme] #settingsModal .d-flex {
+    display: flex;
+}
+
+html[data-theme] #settingsModal .gap-2 {
+    gap: var(--space-2);
+}
+
+html[data-theme] #settingsModal .mt-2 {
+    margin-top: var(--space-2);
+}
+
+html[data-theme] #settingsModal .mb-2 {
+    margin-bottom: var(--space-2);
 }
 
 html[data-theme] .nmce-modal-backdrop {
@@ -704,4 +1877,643 @@ html[data-theme] .nmce-modal-backdrop {
     inset: 0;
     z-index: 2147483645;
     background: rgb(0 0 0 / 60%);
+    opacity: 0;
+    transition: opacity 180ms ease;
+}
+
+html[data-theme] .nmce-modal-backdrop.show {
+    opacity: 1;
+}
+
+/* NameMC's scoped Astro emoji rule does not cover extension-created emoji,
+   and theme/layout overrides must never allow intrinsic SVG dimensions. */
+html[data-theme] img.emoji {
+    display: inline-block !important;
+    width: 1em !important;
+    height: 1em !important;
+    min-width: 0 !important;
+    max-width: 1em !important;
+    min-height: 0 !important;
+    max-height: 1em !important;
+    margin-inline: .125em;
+    object-fit: contain;
+    vertical-align: -.125em;
+}
+
+/* Emoji-picker tiles are artwork, not inline emoji. Keep their intentional
+   preview dimensions while normalizing every inline NameMC emoji above. */
+html[data-theme] .emoji-grid img.emoji[width="80"] {
+    width: 80px !important;
+    height: 80px !important;
+    max-width: 80px !important;
+    max-height: 80px !important;
+    margin: 0;
+    vertical-align: middle;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[data-theme] .modal,
+    html[data-theme] .modal .modal-dialog,
+    html[data-theme] .nmce-modal-backdrop {
+        transition-duration: 1ms;
+    }
+}
+
+/* Bootstrap-shaped extension pages rendered inside NameMC's Astro frontend. */
+html[data-theme].nmce-custom-page main.container {
+    width: min(100%, var(--site-width));
+    margin-inline: auto;
+    padding: var(--space-4) var(--gutter);
+}
+
+/* Astro applies several unscoped element defaults. Extension-owned pages are
+   deliberately rendered with the legacy NameMC/Bootstrap visual contract. */
+html[data-theme].nmce-custom-page main :where(*, *::before, *::after) {
+    box-sizing: border-box;
+}
+
+html[data-theme].nmce-custom-page main {
+    color: var(--ink);
+    font-family: var(--font-ui, system-ui, sans-serif);
+    line-height: 1.5;
+}
+
+html[data-theme].nmce-custom-page main :is(h1, h2, h3, h4, h5, h6) {
+    color: var(--emphasis);
+    font-family: var(--font-heading, var(--font-ui, system-ui, sans-serif));
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+html[data-theme].nmce-custom-page main a {
+    color: var(--accent, var(--primary));
+    text-decoration: none;
+}
+
+html[data-theme].nmce-custom-page main a:hover {
+    color: var(--link-hover, var(--accent, var(--primary)));
+    text-decoration: underline;
+}
+
+html[data-theme].nmce-custom-page main .card > a {
+    color: inherit;
+    text-decoration: none;
+}
+
+html[data-theme].nmce-custom-page .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+}
+
+html[data-theme].nmce-custom-page .row.g-1 {
+    gap: var(--space-1);
+}
+
+html[data-theme].nmce-custom-page .row.g-2 {
+    gap: var(--space-2);
+}
+
+html[data-theme].nmce-custom-page :is(.col, [class*="col-"]) {
+    min-width: 0;
+    flex: 1 1 0;
+}
+
+html[data-theme].nmce-custom-page .col-3 {
+    flex: 0 0 calc(25% - var(--space-1));
+}
+
+html[data-theme].nmce-custom-page .col-4 {
+    flex: 0 0 calc(33.333% - var(--space-1));
+}
+
+html[data-theme].nmce-custom-page .col-6 {
+    flex: 0 0 calc(50% - var(--space-1));
+}
+
+html[data-theme].nmce-custom-page .col-12 {
+    flex: 0 0 100%;
+}
+
+html[data-theme].nmce-custom-page .card {
+    color: var(--ink);
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+
+html[data-theme].nmce-custom-page .card-header {
+    padding: var(--card-header-padding);
+    background: var(--panel-tint);
+    border-bottom: 1px solid var(--line);
+}
+
+html[data-theme].nmce-custom-page .card-body {
+    padding: var(--card-padding);
+}
+
+html[data-theme].nmce-custom-page .classic-card {
+    color: var(--ink);
+    background: var(--panel);
+    border: 1px solid var(--panel-border, var(--line));
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+
+html[data-theme].nmce-custom-page .nmce-detail-card > h2 {
+    padding: var(--card-header-padding);
+    color: var(--ink);
+    background: var(--panel-tint);
+    border-bottom: 1px solid var(--line);
+    font: 500 var(--text-body)/var(--leading) var(--font-ui);
+}
+
+/* Shared viewer contract for extension-owned pages. This mirrors NameMC's
+   Astro cape/profile viewer geometry instead of the retired Bootstrap stack. */
+html[data-theme] .nmce-viewer-card {
+    overflow: hidden;
+}
+
+html[data-theme] .nmce-viewer-stage {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    min-width: 0;
+    min-height: 360px;
+    background: var(--art-grid) 0 0 / 46px 46px;
+    image-rendering: pixelated;
+    overflow: hidden;
+}
+
+html[data-theme] .nmce-viewer-card-profile .nmce-viewer-stage {
+    min-height: 368px;
+}
+
+html[data-theme] .nmce-viewer-stage > canvas {
+    display: block;
+    max-width: 100%;
+    image-rendering: auto;
+    cursor: move !important;
+}
+
+html[data-theme] .nmce-viewer-controls {
+    position: absolute;
+    z-index: 2;
+    inset: var(--space-2) var(--space-2) auto auto;
+    display: grid;
+    gap: var(--space-2);
+    max-height: calc(100% - 2 * var(--space-2));
+    transform: none;
+}
+
+html[data-theme] .nmce-viewer-controls > :is(.btn, .button) {
+    flex: 0 0 36px;
+    width: 36px !important;
+    height: 36px !important;
+    min-width: 36px;
+    min-height: 36px;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: var(--radius);
+    line-height: 1;
+}
+
+html[data-theme] skin-viewer > .controls > :is(button, .btn, .button) {
+    box-sizing: border-box;
+    flex: 0 0 36px;
+    width: 36px !important;
+    height: 36px !important;
+    min-width: 36px;
+    min-height: 36px;
+    margin: 0 !important;
+    padding: 0 !important;
+    line-height: 1;
+}
+
+html[data-theme] .nmce-viewer-stage > .count {
+    position: absolute;
+    z-index: 2;
+    inset: auto var(--space-2) var(--space-2) auto;
+    display: inline-flex;
+    align-items: center;
+    color: var(--muted);
+    font-size: inherit;
+    line-height: inherit;
+    font-variant-numeric: tabular-nums;
+}
+
+html[data-theme] .nmce-viewer-stage > .count [data-count-icon] {
+    margin-inline-start: var(--space-1);
+}
+
+html[data-theme] .nmce-cape-layout {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+}
+
+html[data-theme] .nmce-cape-title {
+    text-align: center;
+}
+
+html[data-theme] .nmce-cape-primary,
+html[data-theme] .nmce-cape-secondary {
+    width: 100%;
+}
+
+html[data-theme] .nmce-cape-layout > *,
+html[data-theme] .nmce-tester-layout > * {
+    min-width: 0;
+}
+
+html[data-theme] .nmce-detail-card > h2 {
+    margin: 0;
+}
+
+html[data-theme] .nmce-card-body {
+    padding: var(--card-padding);
+}
+
+html[data-theme] :is(.nmce-detail-card, main article > div:first-child > .card) > #description,
+html[data-theme] :is(.nmce-detail-card, main article > div:first-child > .card) #description {
+    white-space: pre-line;
+}
+
+/* Match NameMC's bounded cape wearer list. Keep the heading fixed while only
+   the profile contents scroll, including legacy badge markup with a wrapper. */
+html[data-theme] .nmce-profile-list-card {
+    display: flex;
+    flex-direction: column;
+    max-height: 25rem;
+    min-height: 0;
+}
+
+html[data-theme] .nmce-profile-list-card > :is(h2, .card-header) {
+    flex: 0 0 auto;
+}
+
+html[data-theme] .nmce-profile-list-card > .player-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+/* Match NameMC's official profile-name lists: hovering changes the link color
+   without adding the generic custom-page underline decoration. */
+html[data-theme] .nmce-profile-list-card .player-list.names > a {
+    color: var(--accent, var(--primary));
+    text-decoration: none;
+}
+
+html[data-theme] .nmce-profile-list-card .player-list.names > a:is(:hover, :focus-visible) {
+    color: var(--link-hover, var(--accent, var(--primary)));
+    text-decoration: none;
+}
+
+html[data-theme] .nmce-tester-layout {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+}
+
+@media (min-width: 764px) {
+    html[data-theme] .nmce-cape-layout {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: var(--space-6);
+    }
+
+    html[data-theme] .nmce-tester-layout {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+html[data-theme].nmce-custom-page :is(.form-control, .form-select) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 2.375rem;
+    padding: var(--control-padding);
+    color: var(--ink);
+    background: var(--panel);
+    border: 1px solid var(--field-border);
+    border-radius: var(--radius);
+    font: inherit;
+    font-size: 1rem;
+    line-height: 1.5;
+    transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+}
+
+html[data-theme].nmce-custom-page :is(.form-control, .form-select):focus {
+    border-color: var(--field-focus, var(--primary));
+    box-shadow: var(--focus-ring, 0 0 0 .2rem color-mix(in srgb, var(--primary) 25%, transparent));
+    outline: 0;
+}
+
+html[data-theme].nmce-custom-page .form-control::placeholder {
+    color: var(--muted);
+    opacity: 1;
+}
+
+html[data-theme].nmce-custom-page :is(.form-control, .form-select):disabled,
+html[data-theme].nmce-custom-page .form-control[readonly] {
+    background: var(--soft);
+    opacity: .75;
+}
+
+html[data-theme].nmce-custom-page .form-select {
+    appearance: auto;
+    cursor: pointer;
+}
+
+html[data-theme].nmce-custom-page .form-control[type="file"] {
+    padding: 0;
+    overflow: hidden;
+    cursor: pointer;
+}
+
+html[data-theme].nmce-custom-page .form-control[type="file"]::file-selector-button {
+    min-height: calc(2.375rem - 2px);
+    margin: 0 var(--space-3) 0 0;
+    padding: var(--control-padding);
+    color: var(--ink);
+    background: var(--tile);
+    border: 0;
+    border-inline-end: 1px solid var(--field-border);
+    border-radius: 0;
+    font: inherit;
+    line-height: 1.25;
+    cursor: pointer;
+    transition: background-color .15s ease, color .15s ease;
+}
+
+html[data-theme].nmce-custom-page .form-control[type="file"]:hover::file-selector-button {
+    color: var(--emphasis);
+    background: var(--soft);
+}
+
+html[data-theme].nmce-custom-page :is(input[type="radio"], input[type="checkbox"]) {
+    flex: 0 0 auto;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    accent-color: var(--primary);
+}
+
+html[data-theme].nmce-custom-page label[for] {
+    cursor: pointer;
+}
+
+html[data-theme].nmce-custom-page .col-form-label {
+    padding-block: calc(var(--control-padding-block, .5rem) + 1px);
+    line-height: 1.5;
+}
+
+html[data-theme].nmce-custom-page .form-group {
+    width: 100%;
+    min-width: 0;
+}
+
+html[data-theme].nmce-custom-page .form-inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+}
+
+html[data-theme].nmce-custom-page .form-inline > label {
+    flex: 0 0 auto;
+}
+
+html[data-theme].nmce-custom-page .form-inline > :is(.form-control, .form-select) {
+    flex: 1 1 9.375rem;
+    width: auto !important;
+}
+
+html[data-theme].nmce-custom-page .skinforminline + .skinforminline {
+    margin-top: var(--space-2);
+}
+
+html[data-theme].nmce-custom-page .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    padding: var(--control-padding);
+    color: var(--on-solid);
+    background: var(--secondary);
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+}
+
+html[data-theme].nmce-custom-page .btn-primary {
+    background: var(--primary);
+}
+
+html[data-theme].nmce-custom-page :is(.btn-outline-secondary, .bg-body-tertiary) {
+    color: var(--ink);
+    background: var(--tile);
+    border-color: var(--field-border);
+}
+
+html[data-theme].nmce-custom-page :is(.text-muted, .text-body-secondary) {
+    color: var(--muted) !important;
+}
+
+html[data-theme] .nmce-gallery-grid {
+    display: flex !important;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-2) !important;
+}
+
+html[data-theme] .nmce-gallery-grid > .nmce-gallery-item {
+    flex: 0 0 calc((100% - (2 * var(--space-2))) / 3);
+    width: calc((100% - (2 * var(--space-2))) / 3);
+    max-width: calc((100% - (2 * var(--space-2))) / 3);
+    min-width: 0;
+}
+
+html[data-theme] .nmce-gallery-card {
+    width: 100%;
+    height: auto;
+    margin: 0 !important;
+    overflow: hidden;
+}
+
+html[data-theme] .nmce-gallery-card > a {
+    display: block;
+    height: 100%;
+    color: inherit;
+    text-decoration: none;
+}
+
+html[data-theme] .nmce-gallery-card .card-header {
+    min-height: calc(1em * var(--leading, 1.5) + (2 * var(--space-1)));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--accent, var(--primary));
+}
+
+html[data-theme] .nmce-gallery-card .card-body {
+    display: grid;
+    place-items: center;
+    position: relative;
+    aspect-ratio: 2 / 3;
+    min-width: 0;
+    overflow: hidden;
+    background: var(--art-grid) 0 0 / 46px 46px;
+}
+
+html[data-theme] .nmce-gallery-card .nmce-gallery-image {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+}
+
+html[data-theme] .nmce-gallery-card img.auto-size-square {
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none;
+    max-height: none;
+    margin: auto !important;
+    object-fit: cover;
+    object-position: center;
+    transform: scale(1.08);
+    transform-origin: center;
+}
+
+/* Bedrock supplies tightly framed square marketplace thumbnails. Keep those
+   square and uncropped; all other Extras renders use the portrait default. */
+html[data-theme] .nmce-gallery-card--bedrock .card-body {
+    aspect-ratio: 1;
+}
+
+/* Badges are square artwork, not cape renders. Give the whole preview stage a
+   square footprint and preserve the complete badge with a consistent inset. */
+html[data-theme] .nmce-gallery-card--badge .card-body {
+    aspect-ratio: 1;
+}
+
+html[data-theme] .nmce-gallery-card--badge .nmce-gallery-image {
+    padding: 10%;
+    box-sizing: border-box;
+}
+
+html[data-theme] .nmce-gallery-card--badge img.auto-size-square {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    object-position: center;
+    transform: none;
+}
+
+html[data-theme] .nmce-gallery-card--bedrock img.auto-size-square {
+    width: auto !important;
+    height: auto !important;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: scale-down;
+    object-position: center;
+    transform: none;
+}
+
+html[data-theme] .nmce-gallery-card .card-body > .position-absolute {
+    inset: auto var(--space-1) var(--space-1) auto;
+    z-index: 1;
+    color: var(--muted);
+}
+
+@media (min-width: 764px) {
+    html[data-theme] .nmce-gallery-grid > .nmce-gallery-item {
+        flex-basis: calc((100% - (5 * var(--space-2))) / 6);
+        width: calc((100% - (5 * var(--space-2))) / 6);
+        max-width: calc((100% - (5 * var(--space-2))) / 6);
+    }
+}
+
+html[data-theme] .fw-bold { font-weight: 700 !important; }
+html[data-theme] .fst-italic { font-style: italic !important; }
+html[data-theme] .text-decoration-none { text-decoration: none !important; }
+html[data-theme] .visually-hidden {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
+html[data-theme] .mt-4 { margin-top: var(--space-5, 1.5rem) !important; }
+html[data-theme] .mt-auto { margin-top: auto !important; }
+html[data-theme] .me-2 { margin-inline-end: var(--space-2) !important; }
+html[data-theme] .pt-2 { padding-top: var(--space-2) !important; }
+html[data-theme] .pt-4 { padding-top: var(--space-4) !important; }
+html[data-theme] .py-3 { padding-block: var(--space-3) !important; }
+html[data-theme] .py-5 { padding-block: var(--space-6, 3rem) !important; }
+html[data-theme] .border-0 { border: 0 !important; }
+html[data-theme] .border-start { border-inline-start: 1px solid var(--line) !important; }
+html[data-theme] .border-end { border-inline-end: 1px solid var(--line) !important; }
+html[data-theme] .spinner-border {
+    display: inline-block;
+    width: 2rem;
+    height: 2rem;
+    border: .25em solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: nmce-spin .75s linear infinite;
+}
+html[data-theme] .spinner-border-sm { width: 1rem; height: 1rem; border-width: .2em; }
+@keyframes nmce-spin { to { transform: rotate(360deg); } }
+
+html[data-theme] .pagination {
+    display: flex;
+    justify-content: center;
+    gap: var(--space-1);
+    padding: 0;
+    list-style: none;
+}
+html[data-theme] .page-link {
+    display: block;
+    padding: var(--space-2) var(--space-3);
+    color: var(--accent, var(--primary));
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+}
+html[data-theme] .page-item.active .page-link {
+    color: var(--on-solid);
+    background: var(--primary);
+    border-color: var(--primary);
+}
+
+@media (max-width: 763px) {
+    html[data-theme].nmce-custom-page :is(.col, [class*="col-"]) {
+        flex-basis: 100%;
+    }
+}
+
+@media (min-width: 764px) {
+    html[data-theme].nmce-custom-page .col-md-2 { flex: 0 0 calc(16.666% - var(--space-4)); }
+    html[data-theme].nmce-custom-page .col-md-4 { flex: 0 0 calc(33.333% - var(--space-4)); }
+    html[data-theme].nmce-custom-page .col-md-6 { flex: 0 0 calc(50% - var(--space-4)); }
+}
+
+@media (min-width: 1080px) {
+    html[data-theme].nmce-custom-page .col-lg-2 { flex: 0 0 calc(16.666% - var(--space-4)); }
+    html[data-theme].nmce-custom-page .col-lg-3 { flex: 0 0 calc(25% - var(--space-4)); }
+    html[data-theme].nmce-custom-page .col-lg-4 { flex: 0 0 calc(33.333% - var(--space-4)); }
+    html[data-theme].nmce-custom-page .col-lg-6 { flex: 0 0 calc(50% - var(--space-4)); }
 }

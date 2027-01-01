@@ -1,5 +1,3 @@
-console.log("Injecting capes page...");
-
 const waitForSelector = (
   selector,
   callback,
@@ -40,6 +38,23 @@ const waitForStorage = (key, callback) => {
   setTimeout(() => waitForStorage(key, callback), 50);
 };
 
+const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, character => ({
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;"
+})[character]);
+
+const safeImageURL = (value) => {
+  try {
+    const url = new URL(String(value), location.origin);
+    return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+  } catch {
+    return "";
+  }
+};
+
 window.addEventListener("superstorage-ready", async () => {
   /*
    * UNIVERSAL VARIABLES
@@ -53,18 +68,18 @@ window.addEventListener("superstorage-ready", async () => {
   function getCapeCardHTML(cape, userCount, isBedrock = false) {
     const href = isBedrock ? `/cape/bedrock/${encodeURIComponent(cape.id)}`
       : `/cape/${encodeURIComponent(cape.category)}/${encodeURIComponent(cape.id)}`;
-    const imgSrc = isBedrock ? cape.thumbnail_url : cape.image_render;
-    const imgStyle = isBedrock ? "width:100%;height:100%;object-fit:cover;margin:0 auto;" : "";
-
+    const imgSrc = escapeHTML(safeImageURL(isBedrock ? cape.thumbnail_url : cape.image_render));
+    const capeName = escapeHTML(cape.name);
+    const previewKind = isBedrock ? "bedrock" : (cape.category === "optifine" ? "optifine" : "custom");
     return `
-    <div class="col-4 col-md-2">
-      <div class="card mb-2">
+    <div class="col-4 col-md-2 nmce-gallery-item">
+      <div class="card mb-2 nmce-gallery-card nmce-gallery-card--${previewKind}">
         <a href="${href}">
-          <div class="card-header text-center text-nowrap text-ellipsis small-xs normal-sm p-1" translate="no">${cape.name}</div>
+          <div class="card-header text-center text-nowrap text-ellipsis small-xs normal-sm p-1" translate="no">${capeName}</div>
           <div class="card-body position-relative text-center checkered p-1">
-            <div>
-              <img class="drop-shadow auto-size-square" loading="lazy" width="256" height="256"
-                   src="${imgSrc}" alt="${cape.name}" title="${cape.name}" style="${imgStyle}">
+            <div class="nmce-gallery-image">
+              <img class="drop-shadow auto-size-square" loading="lazy" decoding="async" width="256" height="256"
+                   src="${imgSrc}" alt="${capeName}" title="${capeName}">
             </div>
             <div class="position-absolute bottom-0 right-0 text-muted mx-1 small-xs normal-sm">${userCount}★</div>
           </div>
@@ -93,7 +108,7 @@ window.addEventListener("superstorage-ready", async () => {
         <h1 class="text-center pt-4">Bedrock Capes</h1>
         <hr class="mt-0">
         <div class="mb-2">
-          <div class="row gx-2 justify-content-center">
+          <div class="row gx-2 justify-content-center nmce-gallery-grid">
             ${bedrockHTML}
           </div>
         </div>
@@ -118,10 +133,10 @@ window.addEventListener("superstorage-ready", async () => {
 
       return `
       <div>
-        <h1 class="text-center pt-4">${cat.name} Capes</h1>
+        <h1 class="text-center pt-4">${escapeHTML(cat.name)} Capes</h1>
         <hr class="mt-0">
         <div class="mb-2">
-          <div class="row gx-2 justify-content-center">
+          <div class="row gx-2 justify-content-center nmce-gallery-grid">
             ${capes}
           </div>
         </div>

@@ -1,9 +1,15 @@
-var inject1 = document.createElement('script');
-inject1.src = chrome.runtime.getURL('js/skinview3d.bundle.js');
-inject1.onload = function () {
+var nativeViewerBlocker = document.createElement('script');
+nativeViewerBlocker.src = chrome.runtime.getURL('js/profile-page/block-native-viewer.js');
+nativeViewerBlocker.onload = function () {
     this.remove();
+    var inject1 = document.createElement('script');
+    inject1.src = chrome.runtime.getURL('js/skinview3d.bundle.js');
+    inject1.onload = function () {
+        this.remove();
+    };
+    (document.head || document.documentElement).appendChild(inject1);
 };
-(document.head || document.documentElement).appendChild(inject1);
+(document.head || document.documentElement).appendChild(nativeViewerBlocker);
 
 var inject2 = document.createElement('script');
 inject2.src = chrome.runtime.getURL('js/skin-page/official-skin-page/official-skin-inject.js');

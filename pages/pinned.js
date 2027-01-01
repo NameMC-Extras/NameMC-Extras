@@ -199,8 +199,11 @@
     `;
 
         // Show the modal
-        const modal = new bootstrap.Modal(document.getElementById('badgesModal'));
-        modal.show();
+        const modal = document.getElementById('badgesModal');
+        if (document.documentElement.hasAttribute('data-theme')) {
+            modal.dispatchEvent(new Event('nmce:modal-show', { bubbles: true }));
+        }
+        else window.bootstrap?.Modal.getOrCreateInstance(modal).show();
     };
 
     // URL parameter management
@@ -362,7 +365,7 @@
                             <code class="small uuid-copy d-block" 
                                   data-uuid="${userProfile.uuid}"
                                   title="Click to copy UUID"
-                                  style="color: rgba(var(--bs-link-color-rgb)); font-size: 0.65rem; word-break: break-all; cursor: pointer; padding: 4px 6px; border-radius: 4px; transition: all 0.2s; background: rgba(var(--ne-btn-rgb, 13, 110, 253), 0.1); border: 1px solid rgba(var(--ne-btn-rgb, 13, 110, 253), 0.2);"
+                                  style="color: var(--accent, rgba(var(--bs-link-color-rgb))); font-size: 0.65rem; word-break: break-all; cursor: pointer; padding: 4px 6px; border-radius: 4px; transition: all 0.2s; background: rgba(var(--ne-btn-rgb, 13, 110, 253), 0.1); border: 1px solid rgba(var(--ne-btn-rgb, 13, 110, 253), 0.2);"
                                   onmouseover="this.style.backgroundColor='rgba(var(--ne-btn-rgb, 13, 110, 253), 0.2)'"
                                   onmouseout="this.style.backgroundColor='rgba(var(--ne-btn-rgb, 13, 110, 253), 0.1)'">${userProfile.uuid}</code>
                         </div>

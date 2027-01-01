@@ -1937,32 +1937,6 @@ class CapeUsageGraph {
     this.fetchDataForViewport();
   }
 
-  // Debug function to help troubleshoot graph issues
-  debugGraphState() {
-    console.log('=== Graph Debug Information ===');
-    console.log('Cape ID:', this.capeId);
-    console.log('Canvas dimensions:', this.canvas.width, 'x', this.canvas.height);
-    console.log('Display dimensions:', this.canvas.width / (window.devicePixelRatio || 1), 'x', this.canvas.height / (window.devicePixelRatio || 1));
-    console.log('Total data points:', this.data.length);
-    console.log('Data sample:', this.data.slice(0, 3));
-    console.log('Viewport:', {
-      start: new Date(this.viewportStart),
-      end: new Date(this.viewportEnd),
-      range: (this.viewportEnd - this.viewportStart) / (1000 * 60 * 60 * 24) + ' days'
-    });
-    console.log('User range:', this.minUsers, '-', this.maxUsers);
-    console.log('Is fetching:', this.isFetching);
-    console.log('Last fetched viewport:', this.lastFetchedViewport);
-    
-    const visibleData = this.data.filter(d => {
-      const timestamp = d.timestamp.getTime();
-      return timestamp >= this.viewportStart && timestamp <= this.viewportEnd;
-    });
-    console.log('Visible data points:', visibleData.length);
-    console.log('Visible data sample:', visibleData.slice(0, 3));
-    console.log('===============================');
-  }
-
   // Calculate the distance from a point to a line segment
   distanceToLineSegment(x, y, x1, y1, x2, y2) {
     const A = x - x1;
@@ -2253,7 +2227,6 @@ window.errorMessageDebounceTime = 1000;
 function showErrorMessage(message) {
   const now = Date.now();
   if (now - window.lastErrorMessageTimestamp < window.errorMessageDebounceTime) {
-    console.log('Skipping duplicate error message (debounced)');
     return;
   }
   
@@ -2611,24 +2584,32 @@ function initializeGraph(capeId) {
   function openGraphModal() {
     const modal = document.getElementById('graph-modal');
     if (modal) {
-      bootstrap.Modal.getOrCreateInstance(modal).show();
+      if (document.documentElement.hasAttribute('data-theme')) {
+        modal.dispatchEvent(new Event('nmce:modal-show', { bubbles: true }));
+      }
+      else window.bootstrap?.Modal.getOrCreateInstance(modal).show();
     }
+  }
+
+  function closeGraphModal() {
+    const modal = document.getElementById('graph-modal');
+    if (!modal) return;
+    if (document.documentElement.hasAttribute('data-theme')) {
+      modal.dispatchEvent(new Event('nmce:modal-hide', { bubbles: true }));
+    }
+    else window.bootstrap?.Modal.getOrCreateInstance(modal).hide();
+
+    if (window.modalCapeGraph) {
+      window.modalCapeGraph.hoverPoint = null;
+      window.modalCapeGraph.draw();
+    }
+    hideAllTooltips();
   }
   
   const closeButton = document.getElementById('close-modal');
   if (closeButton) {
     closeButton.addEventListener('click', () => {
-      const modal = document.getElementById('graph-modal');
-      if (modal) {
-        bootstrap.Modal.getOrCreateInstance(modal).hide();
-        
-        if (window.modalCapeGraph) {
-          window.modalCapeGraph.hoverPoint = null;
-          window.modalCapeGraph.draw();
-        }
-        
-        hideAllTooltips();
-      }
+      closeGraphModal();
     });
   }
   
@@ -2636,27 +2617,13 @@ function initializeGraph(capeId) {
   if (modal) {
     modal.addEventListener('click', (event) => {
       if (event.target === modal) {
-        bootstrap.Modal.getOrCreateInstance(modal).hide();
-        
-        if (window.modalCapeGraph) {
-          window.modalCapeGraph.hoverPoint = null;
-          window.modalCapeGraph.draw();
-        }
-        
-        hideAllTooltips();
+        closeGraphModal();
       }
     });
     
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && modal.classList.contains('show')) {
-        bootstrap.Modal.getOrCreateInstance(modal).hide();
-        
-        if (window.modalCapeGraph) {
-          window.modalCapeGraph.hoverPoint = null;
-          window.modalCapeGraph.draw();
-        }
-        
-        hideAllTooltips();
+        closeGraphModal();
       }
     });
   }

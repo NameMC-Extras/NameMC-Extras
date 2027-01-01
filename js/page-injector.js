@@ -3,7 +3,118 @@
     if (window.location.hostname === 'store.namemc.com') return;
 
     const root = document.documentElement;
-    const copyButtonSelector = '.copy-button[data-clipboard-text], #uuid-copy-button';
+    const isAstro = root.hasAttribute("data-theme");
+    if (location.pathname.startsWith('/extras/')) root.classList.add('nmce-custom-page');
+    const copyButtonSelector = '.copy-button[data-clipboard-text], #uuid-copy-button, button.text[data-copy], button.text[data-select="uuid"]';
+
+    const closeAstroModal = (modal) => {
+        if (!isAstro || !modal) return;
+        if (modal.dataset.nmceClosing === 'true') return;
+        modal.dataset.nmceClosing = 'true';
+        modal.dispatchEvent(new Event('hide.bs.modal'));
+        modal.classList.remove('show');
+        modal.setAttribute('aria-hidden', 'true');
+        modal.removeAttribute('aria-modal');
+        const backdrop = document.querySelector('.nmce-modal-backdrop');
+        backdrop?.classList.remove('show');
+
+        clearTimeout(modal.nmceCloseTimer);
+        modal.nmceCloseTimer = setTimeout(() => {
+            modal.classList.remove('nmce-modal-open');
+            modal.style.display = 'none';
+            delete modal.dataset.nmceClosing;
+            const anotherModalIsOpen = document.querySelector('.modal.nmce-modal-open:not([data-nmce-closing="true"])');
+            if (document.body && !anotherModalIsOpen) {
+                document.body.style.overflow = document.body.dataset.nmcePreviousOverflow || '';
+                document.body.style.paddingInlineEnd = document.body.dataset.nmcePreviousPaddingInlineEnd || '';
+                delete document.body.dataset.nmcePreviousOverflow;
+                delete document.body.dataset.nmcePreviousPaddingInlineEnd;
+                delete document.body.dataset.nmceModalLocked;
+            }
+            backdrop?.remove();
+            modal.dispatchEvent(new Event('hidden.bs.modal'));
+            modal.nmceReturnFocus?.focus?.({ preventScroll: true });
+            delete modal.nmceReturnFocus;
+        }, 200);
+    };
+
+    const openAstroModal = (selector) => {
+        if (!isAstro) return;
+        const modal = document.querySelector(selector);
+        if (!modal) return;
+
+        document.querySelectorAll('.modal.show').forEach(openModal => {
+            if (openModal !== modal) closeAstroModal(openModal);
+        });
+        document.querySelector('.nmce-modal-backdrop')?.remove();
+
+        clearTimeout(modal.nmceCloseTimer);
+        delete modal.dataset.nmceClosing;
+        modal.style.display = 'block';
+        modal.classList.add('nmce-modal-open');
+        modal.setAttribute('aria-hidden', 'false');
+        modal.setAttribute('aria-modal', 'true');
+        modal.nmceReturnFocus = document.activeElement;
+        if (document.body.dataset.nmceModalLocked !== 'true') {
+            const scrollbarWidth = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+            document.body.dataset.nmceModalLocked = 'true';
+            document.body.dataset.nmcePreviousOverflow = document.body.style.overflow;
+            document.body.dataset.nmcePreviousPaddingInlineEnd = document.body.style.paddingInlineEnd;
+            if (scrollbarWidth > 0) {
+                const currentPadding = Number.parseFloat(getComputedStyle(document.body).paddingInlineEnd) || 0;
+                document.body.style.paddingInlineEnd = `${currentPadding + scrollbarWidth}px`;
+            }
+            document.body.style.overflow = 'hidden';
+        }
+        const backdrop = document.createElement('div');
+        backdrop.className = 'nmce-modal-backdrop';
+        backdrop.addEventListener('pointerdown', event => {
+            if (event.target === backdrop) closeAstroModal(modal);
+        });
+        document.body.append(backdrop);
+
+        if (!modal.dataset.nmceOutsideCloseBound) {
+            modal.dataset.nmceOutsideCloseBound = 'true';
+            modal.addEventListener('pointerdown', event => {
+                if (event.target === modal) closeAstroModal(modal);
+            });
+        }
+
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            modal.classList.add('show');
+            backdrop.classList.add('show');
+            modal.dispatchEvent(new Event('shown.bs.modal'));
+            modal.querySelector('[data-bs-dismiss="modal"], button, input, select, textarea, a[href]')
+                ?.focus?.({ preventScroll: true });
+        }));
+    };
+
+    if (isAstro) {
+        document.addEventListener('nmce:modal-show', event => {
+            const modal = event.target?.closest?.('.modal');
+            if (modal?.id) openAstroModal(`#${CSS.escape(modal.id)}`);
+        });
+        document.addEventListener('nmce:modal-hide', event => {
+            closeAstroModal(event.target?.closest?.('.modal'));
+        });
+        document.addEventListener('click', event => {
+            const trigger = event.target.closest?.('[data-bs-toggle="modal"][data-bs-target]');
+            if (trigger) {
+                event.preventDefault();
+                openAstroModal(trigger.dataset.bsTarget);
+                return;
+            }
+
+            const closeButton = event.target.closest?.('.modal [data-bs-dismiss="modal"]');
+            if (closeButton) {
+                event.preventDefault();
+                closeAstroModal(closeButton.closest('.modal'));
+            }
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape') closeAstroModal(document.querySelector('.modal.show'));
+        });
+    }
 
     // Start watching before the first await so dynamically inserted copy buttons
     // are converted in the same mutation cycle, before their text is painted.
@@ -24,7 +135,7 @@
 
         if (copyButton.querySelector('.fa-copy')) return;
         const label = copyButton.textContent.trim().toLowerCase();
-        if (copyButton.id !== 'uuid-copy-button' && label !== 'copy') return;
+        if (copyButton.id !== 'uuid-copy-button' && copyButton.dataset.select !== 'uuid' && label !== 'copy') return;
 
         copyButton.dataset.nmceCopyIcon = 'true';
 
@@ -54,7 +165,7 @@
             mutation.addedNodes.forEach(processCopyButtons);
         });
     });
-    copyButtonObserver.observe(root, { childList: true, characterData: true, subtree: true });
+    copyButtonObserver.observe(root, { childList: true, subtree: true });
 
     await superStorage._ready;
 
@@ -216,7 +327,7 @@ observer.observe(window.top.document.documentElement, {
             const html = document.documentElement;
 
             // Fast path
-            const theme = html.getAttribute("data-bs-theme");
+            const theme = html.getAttribute("data-theme") ?? html.getAttribute("data-bs-theme");
             if (theme !== null) {
                 callback?.(html);
                 return resolve(html);
@@ -228,7 +339,8 @@ observer.observe(window.top.document.documentElement, {
             const observer = new MutationObserver(mutations => {
                 for (let i = 0; i < mutations.length; i++) {
                     const mutation = mutations[i];
-                    if (mutation.type === "attributes" && mutation.target.getAttribute("data-bs-theme") !== null) {
+                    if (mutation.type === "attributes" &&
+                        (mutation.target.getAttribute("data-theme") !== null || mutation.target.getAttribute("data-bs-theme") !== null)) {
                         done = true;
                         observer.disconnect();
                         clearTimeout(timer);
@@ -240,7 +352,7 @@ observer.observe(window.top.document.documentElement, {
 
             observer.observe(html, {
                 attributes: true,
-                attributeFilter: ["data-bs-theme"]
+                attributeFilter: ["data-theme", "data-bs-theme"]
             });
 
             // Only arm the grace timeout after the page has loaded; resolve(null)
@@ -272,7 +384,6 @@ observer.observe(window.top.document.documentElement, {
     var disableAdBlock = superStorage.getItem("disableAdBlock") === "true";
     var customCss = superStorage.getItem("customCss") || "";
     var hideHeadCmd2 = superStorage.getItem("hideHeadCmd2") === "false";
-    var hideDegreesOfSep2 = superStorage.getItem("hideDegreesOfSep2") === "false";
     var hideBadges2 = superStorage.getItem("hideBadges2") === "false";
     var pinned = superStorage.getItem("pinned") === "true";
     var hideSkinTester = superStorage.getItem("hideSkinTester") === "false";
@@ -289,6 +400,10 @@ observer.observe(window.top.document.documentElement, {
     var hideOptifine = superStorage.getItem("hideOptifine") === "false";
     var hideLocatorBar = superStorage.getItem("hideLocatorBar") === "false";
     var createdAtNotFound = superStorage.getItem("createdAtNotFound") === "true";
+
+    // NameMC removed this feature; remove its retired preference as well as
+    // omitting it from the settings UI.
+    superStorage.removeItem("hideDegreesOfSep2");
 
     const hasPinnedUsers = () => {
         try {
@@ -353,13 +468,72 @@ observer.observe(window.top.document.documentElement, {
             root.style.setProperty("--ne-link-rgb", `${linkRgb["r"]}, ${linkRgb["g"]}, ${linkRgb["b"]}`);
             root.style.setProperty("--ne-btn-rgb", `${btnRgb["r"]}, ${btnRgb["g"]}, ${btnRgb["b"]}`);
             root.setAttribute("data-bs-theme", customBase);
-            root.classList.add("customTheme");
+            if (root.hasAttribute("data-theme")) {
+                const isDarkBase = customBase === "dark";
+                const panel = isDarkBase
+                    ? `color-mix(in srgb, ${customBg} 93%, white 7%)`
+                    : `color-mix(in srgb, ${customBg} 30%, white 70%)`;
+                const line = isDarkBase
+                    ? `color-mix(in srgb, ${customBg} 77%, ${customText} 23%)`
+                    : `color-mix(in srgb, ${customBg} 93%, ${customText} 7%)`;
+                const tile = isDarkBase
+                    ? `color-mix(in srgb, ${customBg} 85%, white 15%)`
+                    : `color-mix(in srgb, ${customBg} 96%, black 4%)`;
+                const checker = isDarkBase
+                    ? `color-mix(in srgb, ${customBg} 88%, white 12%)`
+                    : `color-mix(in srgb, ${customBg} 45%, white 55%)`;
+                const panelBorder = `color-mix(in srgb, ${customText} ${isDarkBase ? 15 : 17.5}%, transparent)`;
+
+                root.setAttribute("data-theme", customBase);
+                // Astro's viewer owns its checker through --art-grid. Keep its
+                // base-theme art colors instead of tinting the renderer itself.
+                root.style.removeProperty("--art-light");
+                root.style.removeProperty("--art-shade");
+                root.style.removeProperty("--art-grid");
+                root.style.setProperty("--page", customBg);
+                root.style.setProperty("--panel", panel);
+                root.style.setProperty("--ink", customText);
+                root.style.setProperty("--emphasis", customText);
+                root.style.setProperty("--muted", `color-mix(in srgb, ${customText} 75%, transparent)`);
+                root.style.setProperty("--accent", customLink);
+                root.style.setProperty("--link-hover", `color-mix(in srgb, ${customLink} 80%, ${customText} 20%)`);
+                root.style.setProperty("--primary", customBtn);
+                root.style.setProperty("--primary-hover", `color-mix(in srgb, ${customBtn} 82%, ${customText} 18%)`);
+                root.style.setProperty("--secondary", customBtn);
+                root.style.setProperty("--secondary-hover", `color-mix(in srgb, ${customBtn} 82%, ${customText} 18%)`);
+                root.style.setProperty("--secondary-active", `color-mix(in srgb, ${customBtn} 72%, ${customText} 28%)`);
+                root.style.setProperty("--focus", customBtn);
+                root.style.setProperty("--line", line);
+                root.style.setProperty("--light-border", panelBorder);
+                root.style.setProperty("--panel-border", panelBorder);
+                root.style.setProperty("--panel-tint", `color-mix(in srgb, ${customText} 4%, transparent)`);
+                root.style.setProperty("--tile", tile);
+                root.style.setProperty("--checker", checker);
+                root.style.setProperty("--soft", `color-mix(in srgb, ${customBg} 88%, ${customLink} 12%)`);
+                root.style.setProperty("--field-border", panelBorder);
+                root.style.setProperty("--field-focus", customBtn);
+                root.style.setProperty("--focus-ring", `0 0 0 .25rem color-mix(in srgb, ${customBtn} 25%, transparent)`);
+                root.style.setProperty("--unread", `color-mix(in srgb, ${customBg} 94%, ${customText} 6%)`);
+                root.style.setProperty("--ad-backdrop", `color-mix(in srgb, ${customBg} 50%, transparent)`);
+            }
+            root.classList.remove(isAstro ? "customTheme" : "customThemeAstro");
+            root.classList.add(isAstro ? "customThemeAstro" : "customTheme");
             localStorage.theme = customBase;
 
             applyBgVars();
         } catch {
 
         }
+    }
+
+    function clearAstroThemeOverrides(base) {
+        if (!root.hasAttribute("data-theme")) return;
+        root.setAttribute("data-theme", base);
+        ["--page", "--panel", "--ink", "--emphasis", "--muted", "--accent", "--link-hover", "--primary", "--primary-hover",
+            "--secondary", "--secondary-hover", "--secondary-active", "--focus", "--focus-ring", "--line", "--light-border",
+            "--panel-border", "--panel-tint", "--tile", "--checker", "--soft", "--field-border", "--field-focus", "--unread",
+            "--art-light", "--art-shade", "--art-grid", "--ad-backdrop"]
+            .forEach(property => root.style.removeProperty(property));
     }
 
     // Scale all site text by adjusting the root font-size (rem-based, so text and
@@ -419,12 +593,16 @@ observer.observe(window.top.document.documentElement, {
         document.getElementById("ne-custom-font-style")?.remove();
         if (!clean) {
             root.style.removeProperty("--bs-body-font-family");
+            root.style.removeProperty("--font-ui");
+            root.style.removeProperty("--font-heading");
             return;
         }
         var stack = `"${clean}", var(--bs-font-sans-serif, system-ui, sans-serif)`;
         root.style.setProperty("--bs-body-font-family", stack);
+        root.style.setProperty("--font-ui", stack);
+        root.style.setProperty("--font-heading", stack);
         var targets = ["body", "h1", "h2", "h3", "h4", "h5", "h6", ".navbar-brand"];
-        if (customFontCode) targets.push("code", "pre", "kbd", "samp", ".mono", ".font-monospace", "#uuid-select", "#uuid-select:focus");
+        if (customFontCode) targets.push("code", "pre", "kbd", "samp", ".mono", ".font-monospace", "#uuid-select", "#uuid-select:focus", "section.identity #uuid", "section.identity #uuid:focus");
         var sel = targets.map(function (s) { return s + ':not([style*="font-family"])'; }).join(",")+',[style*="monospace"]';
         var style = document.createElement("style");
         style.id = "ne-custom-font-style";
@@ -432,12 +610,90 @@ observer.observe(window.top.document.documentElement, {
         (document.head || root).appendChild(style);
     }
     applyFontOverride();
-    if (hideHeadCmd2) root.style.setProperty("--head-cmd", hideHeadCmd2 ? 'none' : 'flex');
-    if (hideServers) root.style.setProperty("--servers", hideServers ? 'none' : 'flex');
-    if (hideFollowing) root.style.setProperty("--following", hideFollowing ? 'none' : 'flex');
-    if (hideDegreesOfSep2) root.style.setProperty("--degrees-of-sep", hideDegreesOfSep2 ? 'none' : 'flex');
-    if (hideOptifine) root.style.setProperty("--optifine", hideOptifine ? 'none' : 'flex');
-    if (hideLocatorBar) root.style.setProperty("--locatorbar", hideLocatorBar ? 'none' : 'flex');
+    const profileVisibilitySettings = {
+        hideHeadCmd2: { cssVar: "--head-cmd", display: "block", marker: "nmce-hidden-head-command" },
+        hideServers: { cssVar: "--servers", display: "block", marker: "nmce-hidden-favorite-servers" },
+        hideFollowing: { cssVar: "--following", display: "block", marker: "nmce-hidden-following" },
+        hideOptifine: { cssVar: "--optifine", display: "block", marker: "nmce-hidden-optifine" },
+        hideLocatorBar: { cssVar: "--locatorbar", display: "block", marker: "nmce-hidden-locator-bar" }
+    };
+
+    const settingHidesFeature = name => superStorage.getItem(name) === "false";
+    const featureContainer = element => {
+        if (!element) return null;
+        if (element.matches('dt, dd')) return element.parentElement;
+        return element.closest('[data-profile-part], section, .classic-card, .card, article > div, main > div') || element;
+    };
+
+    const markFeature = (element, marker) => featureContainer(element)?.classList.add(marker);
+    const markCurrentProfileFeatures = () => {
+        const main = document.querySelector('main');
+        if (!main || !location.pathname.startsWith('/profile/')) return;
+
+        main.querySelectorAll('section.head-command').forEach(element => markFeature(element, 'nmce-hidden-head-command'));
+        main.querySelectorAll('section.favorite-servers').forEach(element => markFeature(element, 'nmce-hidden-favorite-servers'));
+        main.querySelectorAll('section.connections').forEach(element => markFeature(element, 'nmce-hidden-following'));
+        main.querySelectorAll('section.locator').forEach(element => markFeature(element, 'nmce-hidden-locator-bar'));
+        main.querySelectorAll('section.capes:has(form[action*="optifine.net"])').forEach(element => markFeature(element, 'nmce-hidden-optifine'));
+
+        main.querySelectorAll('.head-command, [data-profile-part*="head-command" i]').forEach(element => markFeature(element, 'nmce-hidden-head-command'));
+        main.querySelectorAll('.server-icon, [data-profile-part*="server" i]').forEach(element => markFeature(element, 'nmce-hidden-favorite-servers'));
+        main.querySelectorAll('.following, [data-profile-part="following"]').forEach(element => markFeature(element, 'nmce-hidden-following'));
+        main.querySelectorAll('[data-profile-part*="locator" i], [class~="locator-bar"], [data-locator-bar]').forEach(element => markFeature(element, 'nmce-hidden-locator-bar'));
+        main.querySelectorAll('[data-profile-part*="optifine" i]').forEach(element => markFeature(element, 'nmce-hidden-optifine'));
+
+        // Astro does not expose stable component classes for every server-
+        // rendered profile field. Its visible labels are stable and localized
+        // English pages retain these exact feature names.
+        main.querySelectorAll('h2, h3, dt, .card-header, .card-heading, strong').forEach(label => {
+            const text = label.textContent.trim().replace(/\s+/g, ' ').toLowerCase();
+            if (/^favou?rite servers?(?:\s*\(\d+\))?$/.test(text)) markFeature(label, 'nmce-hidden-favorite-servers');
+            else if (/^locator bar(?: color)?$/.test(text)) markFeature(label, 'nmce-hidden-locator-bar');
+            else if (/^optifine(?: cape)?$/.test(text)) markFeature(label, 'nmce-hidden-optifine');
+            else if (/^(?:follows|following)$/.test(text)) markFeature(label, 'nmce-hidden-following');
+            else if (/^(?:head command|give command)$/.test(text)) markFeature(label, 'nmce-hidden-head-command');
+        });
+    };
+
+    const applyProfileVisibilitySettings = () => {
+        markCurrentProfileFeatures();
+        for (const [name, config] of Object.entries(profileVisibilitySettings)) {
+            const hidden = settingHidesFeature(name);
+            root.style.setProperty(config.cssVar, hidden ? 'none' : config.display);
+            document.querySelectorAll(`.${config.marker}`).forEach(element => {
+                element.classList.toggle(config.marker, hidden);
+            });
+        }
+        // Re-mark visible elements after removing marker classes above so the
+        // next live toggle can hide them without another page mutation.
+        markCurrentProfileFeatures();
+        for (const [name, config] of Object.entries(profileVisibilitySettings)) {
+            if (!settingHidesFeature(name)) {
+                document.querySelectorAll(`.${config.marker}`).forEach(element => element.classList.remove(config.marker));
+            }
+        }
+    };
+
+    let profileVisibilityFrame = null;
+    const queueProfileVisibilityUpdate = () => {
+        if (profileVisibilityFrame !== null) return;
+        profileVisibilityFrame = requestAnimationFrame(() => {
+            profileVisibilityFrame = null;
+            applyProfileVisibilitySettings();
+        });
+    };
+    const isProfilePage = /^\/profile\//.test(location.pathname);
+    if (isProfilePage) queueProfileVisibilityUpdate();
+    document.addEventListener('profile-updated', () => {
+        if (/^\/profile\//.test(location.pathname)) queueProfileVisibilityUpdate();
+    });
+    window.addEventListener('superstorage-sync', event => {
+        if (/^\/profile\//.test(location.pathname) && event.detail?.key in profileVisibilitySettings) queueProfileVisibilityUpdate();
+    });
+    if (isProfilePage) {
+        const visibilityRoot = document.querySelector('main article.profile, main') || document.documentElement;
+        new MutationObserver(queueProfileVisibilityUpdate).observe(visibilityRoot, { childList: true, subtree: true });
+    }
 
     const createSettingsButton = () => {
         const closedSections = (superStorage.getItem("closedSettings") ?? "").split(",");
@@ -541,7 +797,6 @@ observer.observe(window.top.document.documentElement, {
             toggle("hideFollowing", "Follows", "", !hideFollowing),
             toggle("hideServers", "Favorite servers", "", !hideServers),
             toggle("hideHeadCmd2", "Head command", "Command to get the player's head", !hideHeadCmd2),
-            toggle("hideDegreesOfSep2", "Degrees of separation", "Link between you and the player", !hideDegreesOfSep2),
             toggle("hideLocatorBar", "Locator bar color", "", !hideLocatorBar)
         ].join("");
 
@@ -614,6 +869,7 @@ observer.observe(window.top.document.documentElement, {
             settingEl.onchange = () => {
                 superStorage[name] = settingEl.checked;
                 globalThis[name] = settingEl.checked;
+                if (name in profileVisibilitySettings) queueProfileVisibilityUpdate();
             }
         }
 
@@ -673,6 +929,17 @@ observer.observe(window.top.document.documentElement, {
                 var saveCustomCss = document.querySelector("#saveCustomCss");
                 var resetCustomCss = document.querySelector("#resetCustomCss");
                 var customCssStatus = document.querySelector("#customCssStatus");
+
+                if (root.hasAttribute("data-theme")) {
+                    const colorMenuButton = settingsModalEl.querySelector('.custom-theme-section > button');
+                    const colorMenu = settingsModalEl.querySelector('.custom-theme-section > .dropdown-menu');
+                    if (colorMenuButton && colorMenu) {
+                        colorMenuButton.onclick = () => {
+                            const open = colorMenu.classList.toggle('show');
+                            colorMenuButton.setAttribute('aria-expanded', String(open));
+                        };
+                    }
+                }
 
                 disableAdBlockEl.onchange = () => {
                     disableAdBlock = disableAdBlockEl.checked;
@@ -812,8 +1079,9 @@ observer.observe(window.top.document.documentElement, {
                     root.style.removeProperty("--bs-body-color");
                     root.style.removeProperty("--ne-link-rgb");
                     root.style.removeProperty("--ne-btn-rgb");
-                    root.classList.remove("customTheme");
+                    root.classList.remove("customTheme", "customThemeAstro");
                     root.setAttribute("data-bs-theme", "light");
+                    clearAstroThemeOverrides("light");
 
                     root.style.setProperty("--ne-checkered", "unset");
                     root.style.removeProperty("--bs-tertiary-bg");
@@ -854,8 +1122,9 @@ observer.observe(window.top.document.documentElement, {
                     root.style.removeProperty("--bs-body-color");
                     root.style.removeProperty("--ne-link-rgb");
                     root.style.removeProperty("--ne-btn-rgb");
-                    root.classList.remove("customTheme");
+                    root.classList.remove("customTheme", "customThemeAstro");
                     root.setAttribute("data-bs-theme", "dark");
+                    clearAstroThemeOverrides("dark");
 
                     root.style.setProperty("--ne-checkered", "unset");
                     root.style.removeProperty("--bs-tertiary-bg");
@@ -923,7 +1192,10 @@ observer.observe(window.top.document.documentElement, {
                 }
 
                 selectBase.onchange = () => {
-                    if (customThemeOn) root.setAttribute("data-bs-theme", selectBase.value);
+                    if (customThemeOn) {
+                        root.setAttribute("data-bs-theme", selectBase.value);
+                        if (root.hasAttribute("data-theme")) root.setAttribute("data-theme", selectBase.value);
+                    }
                     superStorage.customBase = selectBase.value;
                     localStorage.theme = selectBase.value;
                     customBase = selectBase.value;
@@ -1128,31 +1400,6 @@ observer.observe(window.top.document.documentElement, {
                     settingsButton.append(icon);
 
                     if (astroTools) {
-                        settingsButton.onclick = () => {
-                            const modal = document.querySelector('#settingsModal');
-                            if (!modal) return;
-
-                            const close = () => {
-                                modal.classList.remove('show');
-                                modal.style.display = 'none';
-                                modal.setAttribute('aria-hidden', 'true');
-                                document.body.style.removeProperty('overflow');
-                                document.querySelector('.nmce-modal-backdrop')?.remove();
-                            };
-
-                            modal.style.display = 'block';
-                            modal.classList.add('show');
-                            modal.setAttribute('aria-hidden', 'false');
-                            document.body.style.overflow = 'hidden';
-
-                            const backdrop = document.createElement('div');
-                            backdrop.className = 'nmce-modal-backdrop';
-                            backdrop.onclick = close;
-                            document.body.append(backdrop);
-                            modal.querySelectorAll('[data-bs-dismiss="modal"]').forEach(button => {
-                                button.onclick = close;
-                            });
-                        };
                         themeButton.replaceWith(settingsButton);
                     } else if (editorSite) {
                         const themeButtons = [...editorSite.querySelectorAll(':scope > [data-bs-theme-value]')];
@@ -1223,6 +1470,7 @@ observer.observe(window.top.document.documentElement, {
             }
 
             if (isPage) {
+                root.classList.add('nmce-custom-page');
                 document.title = title + " | NameMC Extras";
 
                 var inject1 = document.createElement('script');
@@ -1259,6 +1507,7 @@ observer.observe(window.top.document.documentElement, {
     const customMenuItem = (id, name, href, location, classes, newTab = false) => {
         waitForSelector('[href="/my-account"]', (myAccountBtn) => {
             var dropDownMenu = myAccountBtn.parentElement;
+            if (dropDownMenu.querySelector(`#${CSS.escape(id)}`)) return;
             var menuItem = document.createElement("a")
             menuItem.classList.add("dropdown-item");
             menuItem.id = id;
@@ -1283,7 +1532,12 @@ observer.observe(window.top.document.documentElement, {
                 (document.head || root).appendChild(inject1);
             }
 
-            dropDownMenu.insertBefore(menuItem, dropDownMenu.childNodes[location]);
+            // Astro no longer has the legacy dropdown's stable child indexes.
+            // Keep extension actions together immediately before Saved Skins,
+            // after the divider that starts that account-action group.
+            const savedSkins = dropDownMenu.querySelector('a[href="/saved-skins"]');
+            if (savedSkins) dropDownMenu.insertBefore(menuItem, savedSkins);
+            else dropDownMenu.insertBefore(menuItem, dropDownMenu.childNodes[location] || null);
         })
     }
 
@@ -1337,7 +1591,7 @@ observer.observe(window.top.document.documentElement, {
     waitForSelector("body", async () => {
         // REMOVE NAME LENGTH RESTRICTIONS
         if (location.pathname === "/minecraft-names") {
-            waitForSelector("#name-length", (input) => {
+            waitForSelector('form[action="/minecraft-names"] input[name="length"], #length, #name-length', (input) => {
                 input.removeAttribute('min');
                 input.removeAttribute('max');
             });
@@ -1360,7 +1614,17 @@ observer.observe(window.top.document.documentElement, {
         }
 
         // MARK ALL READ
-        waitForSelector('.dropdown-header:nth-child(6)', async (header) => {
+        waitForSelector('.dropdown-header:nth-child(6), header .account-menu .menu-panel', async (menu) => {
+            const header = menu.matches('.menu-panel')
+                ? [...menu.querySelectorAll(':scope > strong')].find(el => el.textContent.trim() === 'Switch Profile')
+                : menu;
+            if (!header || document.getElementById('markAllRead')) return;
+            header.classList.add('nmce-switch-profile-heading');
+            const headerLabel = document.createElement('span');
+            headerLabel.className = 'nmce-switch-profile-label';
+            headerLabel.textContent = header.textContent.trim();
+            header.textContent = '';
+            header.append(headerLabel);
             const markAllRead = document.createElement('a');
             markAllRead.href = 'javascript:void(0)';
             markAllRead.id = 'markAllRead';
@@ -1374,7 +1638,7 @@ observer.observe(window.top.document.documentElement, {
             header.append(markAllRead);
 
             const activeProfileLink = document.querySelector(
-                '.dropdown-menu .dropdown-item.active[href*="/my-profile/switch"]'
+                '.dropdown-menu .dropdown-item.active[href*="/my-profile/switch"], .account-menu .switches a[aria-current][href*="/my-profile/switch"]'
             );
             let currProfile = activeProfileLink?.href || null;
             const profiles = [...new Set(
@@ -1395,7 +1659,7 @@ observer.observe(window.top.document.documentElement, {
 
                 const activeProfilePath = new URL(currURL).pathname.replace(/\/followers\/?$/, '');
                 const currentUuid = location.pathname.replace(/\/$/, '') === activeProfilePath.replace(/\/$/, '')
-                    ? document.querySelector('#uuid-select option')?.textContent
+                    ? document.querySelector('#uuid-select option, section.identity #uuid option')?.textContent
                         ?.trim()
                         .match(/[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}/i)?.[0]
                     : null;
@@ -1420,7 +1684,7 @@ observer.observe(window.top.document.documentElement, {
                     await profileResponse.text(),
                     'text/html'
                 );
-                const uuid = profileDocument.querySelector('#uuid-select option')?.textContent
+                const uuid = profileDocument.querySelector('#uuid-select option, section.identity #uuid option')?.textContent
                     ?.trim()
                     .match(/[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}/i)?.[0];
                 if (!uuid) throw new Error('Could not find the active profile UUID');
@@ -1557,9 +1821,12 @@ observer.observe(window.top.document.documentElement, {
     });
 
     // INJECT CREDITS
-    waitForSelector("footer .row", (footer) => {
+    waitForSelector("footer .row, footer .links", (footer) => {
+        if (footer.querySelector('[data-nmce-credit]')) return;
         var creditsRange = document.createRange();
-        var creditsHTML = creditsRange.createContextualFragment(`<div class="col-6 col-sm-4 col-lg py-1"><small>Using <a class="text-nowrap" href="https://github.com/NameMC-Extras/NameMC-Extras" target="_blank">NameMC Extras</a></small></div>`);
+        var creditsHTML = creditsRange.createContextualFragment(root.hasAttribute('data-theme')
+            ? `<span data-nmce-credit>Using <a href="https://github.com/NameMC-Extras/NameMC-Extras" target="_blank" rel="noopener">NameMC Extras</a></span>`
+            : `<div data-nmce-credit class="col-6 col-sm-4 col-lg py-1"><small>Using <a class="text-nowrap" href="https://github.com/NameMC-Extras/NameMC-Extras" target="_blank">NameMC Extras</a></small></div>`);
         footer?.insertBefore(creditsHTML, footer?.lastElementChild)
     });
 })()

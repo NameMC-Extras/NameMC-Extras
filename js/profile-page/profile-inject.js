@@ -163,28 +163,25 @@ const waitForSupabase = (callback) =>
   waitFor(() => !!window.superStorage.getItem("supabase_data"), () =>
     callback(parseSupabase()));
 
-const waitForTooltip = (callback) =>
+const waitForTooltip = (callback) => {
+  // Astro removed Bootstrap. Titles still provide native tooltips, and queuing
+  // an impossible Bootstrap wait would keep the shared poller alive forever.
+  if (document.documentElement.hasAttribute('data-theme')) return;
   waitFor(() => window.bootstrap?.Tooltip, callback);
+};
 
 const getProfileUsername = () =>
   document.querySelector('main h1[translate="no"]')?.textContent.trim();
 
-/** Misc actions */
-const downloadSkinArt = () => {
-  const a = document.createElement("a");
-  a.href = resizedArt.toDataURL();
-  a.download = "skinart";
-  a.click();
-};
-
 window.addEventListener("superstorage-ready", async () => {
-  superStorage.setItem("namemc_animate", "false");
-
   const rows = 9;
   const columns = 3;
   const size = 32;
 
-  var paused = localStorage.getItem("animate") === "false";
+  const nativeAnimatePreference = localStorage.getItem('namemc_animate');
+  var paused = nativeAnimatePreference !== null
+    ? nativeAnimatePreference !== 'true'
+    : localStorage.getItem("animate") === "false";
   var isHidden = superStorage.getItem("isHidden") !== "false";
   var skinArt = superStorage.getItem("skinArt") == "true";
   var layer = true;
@@ -206,6 +203,200 @@ window.addEventListener("superstorage-ready", async () => {
   var currentDataModel = "classic";
   var currentCape = null;
   var nmceCape = false;
+  const lastNativePreviewSource = { skin: null, cape: null };
+  const injectedCapeCards = new Map();
+  const animatedCapePreviews = new Set();
+  let animatedCapePreviewTimer = null;
+
+  const registerAnimatedCapePreview = (canvas, frames, drawFrame) => {
+    animatedCapePreviews.add({ canvas, frames, drawFrame, frame: 0 });
+    if (animatedCapePreviewTimer !== null) return;
+    animatedCapePreviewTimer = setInterval(() => {
+      for (const animation of animatedCapePreviews) {
+        if (!animation.canvas.isConnected) {
+          animatedCapePreviews.delete(animation);
+          continue;
+        }
+        if (paused || document.hidden) continue;
+        animation.frame = (animation.frame + 1) % animation.frames;
+        animation.drawFrame(animation.frame);
+      }
+      if (!animatedCapePreviews.size) {
+        clearInterval(animatedCapePreviewTimer);
+        animatedCapePreviewTimer = null;
+      }
+    }, 100);
+  };
+  const capeOrderStorageKey = "profileCapeOrder";
+  let capeOrderObserver = null;
+  let capeOrderFrame = null;
+  let draggedCape = null;
+  let capePointerId = null;
+  let capePointerStart = null;
+  let capePointerMoved = false;
+
+  const capeItemKey = item => item.dataset.hash
+    || item.querySelector('[data-cape-hash]')?.dataset.capeHash
+    || item.getAttribute('href')
+    || item.getAttribute('title');
+  const getCapeCollection = section => section.querySelector(':scope > .cape-list:not(form), :scope > .card-body');
+  const getCapeItems = collection => collection
+    ? [...collection.children].filter(child => child.matches('a') && capeItemKey(child))
+    : [];
+  const capeCollectionKey = section => section.dataset.nmceCapeCard
+    ? `extras:${section.dataset.nmceCapeCard}`
+    : 'native:java';
+
+  const readCapeOrders = () => {
+    try {
+      const value = JSON.parse(superStorage.getItem(capeOrderStorageKey) || '{}');
+      return value && !Array.isArray(value) && typeof value === 'object' ? value : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const saveCapeOrder = section => {
+    const orders = readCapeOrders();
+    orders[capeCollectionKey(section)] = getCapeItems(getCapeCollection(section)).map(capeItemKey);
+    superStorage.setItem(capeOrderStorageKey, JSON.stringify(orders));
+  };
+
+  const setCapeReorderMode = (section, enabled) => {
+    section.classList.toggle('nmce-cape-reorder-active', enabled);
+    section.querySelector('[data-nmce-cape-order-toggle]')?.setAttribute('aria-pressed', String(enabled));
+    getCapeItems(getCapeCollection(section)).forEach(item => {
+      item.draggable = false;
+      item.querySelectorAll('[draggable]').forEach(child => child.draggable = false);
+      item.tabIndex = 0;
+    });
+  };
+
+  const bindCapeCollection = section => {
+    const collection = getCapeCollection(section);
+    const items = getCapeItems(collection);
+    if (!collection || items.length < 2) return;
+
+    const saved = readCapeOrders()[capeCollectionKey(section)] || [];
+    const positions = new Map(saved.map((key, index) => [key, index]));
+    const ordered = items.map((item, index) => ({ item, index }))
+      .sort((a, b) => (positions.get(capeItemKey(a.item)) ?? Number.MAX_SAFE_INTEGER)
+        - (positions.get(capeItemKey(b.item)) ?? Number.MAX_SAFE_INTEGER) || a.index - b.index)
+      .map(entry => entry.item);
+    if (items.some((item, index) => item !== ordered[index])) ordered.forEach(item => collection.append(item));
+
+    const heading = section.querySelector(':scope > h2, :scope > .card-header');
+    if (!heading || heading.querySelector('[data-nmce-cape-order-toggle]')) return;
+    heading.classList.add('nmce-tools-header');
+    let controls = heading.querySelector(':scope > .nmce-header-controls');
+    if (!controls) {
+      controls = document.createElement('span');
+      controls.className = 'nmce-header-controls';
+      heading.append(controls);
+    }
+
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'nmce-cape-order-toggle';
+    toggle.dataset.nmceCapeOrderToggle = '';
+    toggle.title = 'Reorder capes';
+    toggle.setAttribute('aria-label', 'Reorder capes');
+    toggle.setAttribute('aria-pressed', 'false');
+    toggle.innerHTML = '<i class="fa-solid fa-arrows-up-down-left-right" aria-hidden="true"></i>';
+    toggle.addEventListener('click', () => setCapeReorderMode(section, !section.classList.contains('nmce-cape-reorder-active')));
+    controls.prepend(toggle);
+
+    collection.addEventListener('dragstart', event => event.preventDefault());
+    collection.addEventListener('click', event => {
+      if (section.classList.contains('nmce-cape-reorder-active')) event.preventDefault();
+    });
+    collection.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || !section.classList.contains('nmce-cape-reorder-active')) return;
+      const item = event.target.closest('a');
+      if (!getCapeItems(collection).includes(item)) return;
+      event.preventDefault();
+      draggedCape = item;
+      capePointerId = event.pointerId;
+      capePointerStart = { x: event.clientX, y: event.clientY };
+      capePointerMoved = false;
+      collection.setPointerCapture?.(event.pointerId);
+    });
+    collection.addEventListener('pointermove', event => {
+      if (!draggedCape || event.pointerId !== capePointerId) return;
+      event.preventDefault();
+      if (!capePointerMoved) {
+        const distance = Math.hypot(event.clientX - capePointerStart.x, event.clientY - capePointerStart.y);
+        if (distance < 5) return;
+        capePointerMoved = true;
+        draggedCape.classList.add('nmce-cape-order-dragging');
+      }
+      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('a');
+      if (!target || target === draggedCape || target.parentElement !== collection) return;
+      const rect = target.getBoundingClientRect();
+      const before = event.clientY < rect.top + rect.height / 2
+        || (Math.abs(event.clientY - (rect.top + rect.height / 2)) < rect.height / 3 && event.clientX < rect.left + rect.width / 2);
+      target[before ? 'before' : 'after'](draggedCape);
+    });
+    const finishPointerReorder = event => {
+      if (!draggedCape || event.pointerId !== capePointerId) return;
+      if (collection.hasPointerCapture?.(event.pointerId)) collection.releasePointerCapture(event.pointerId);
+      draggedCape?.classList.remove('nmce-cape-order-dragging');
+      if (capePointerMoved) saveCapeOrder(section);
+      draggedCape = null;
+      capePointerId = null;
+      capePointerStart = null;
+      capePointerMoved = false;
+    };
+    collection.addEventListener('pointerup', finishPointerReorder);
+    collection.addEventListener('pointercancel', finishPointerReorder);
+    collection.addEventListener('keydown', event => {
+      if (!section.classList.contains('nmce-cape-reorder-active') || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+      const item = event.target.closest('a');
+      const current = getCapeItems(collection);
+      const index = current.indexOf(item);
+      const direction = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
+      const target = current[index + direction];
+      if (!target) return;
+      event.preventDefault();
+      target[direction < 0 ? 'before' : 'after'](item);
+      saveCapeOrder(section);
+      item.focus();
+    });
+  };
+
+  const reconcileCapeOrder = () => {
+    capeOrderFrame = null;
+    const wardrobe = document.querySelector('[data-profile-part="wardrobe"], .col-md-auto.order-md-1');
+    if (!wardrobe || draggedCape) return;
+    [...wardrobe.children]
+      .filter(child => child.matches('section.capes:not(:has(form[action*="optifine.net"])), [data-nmce-cape-card]'))
+      .forEach(bindCapeCollection);
+    capeOrderObserver?.disconnect();
+    capeOrderObserver = new MutationObserver(queueCapeOrderReconcile);
+    capeOrderObserver.observe(wardrobe, { childList: true, subtree: true });
+  };
+
+  const queueCapeOrderReconcile = () => {
+    if (capeOrderFrame === null) capeOrderFrame = requestAnimationFrame(reconcileCapeOrder);
+  };
+
+  waitForSelector('[data-profile-part="wardrobe"], .col-md-auto.order-md-1', queueCapeOrderReconcile);
+
+  const placeInjectedCapeCard = (cardDiv) => {
+    const wardrobe = document.querySelector('.col-md-auto.order-md-1, [data-profile-part="wardrobe"]');
+    if (!wardrobe || cardDiv.isConnected) return;
+    const nativeCapes = wardrobe.querySelector(':scope > section.capes');
+    const cards = wardrobe.querySelectorAll(':scope > .card.mb-3, :scope > section');
+    if (nativeCapes) nativeCapes.after(cardDiv);
+    else if (cards.length > 2) wardrobe.insertBefore(cardDiv, cards[2].nextSibling);
+    else wardrobe.append(cardDiv);
+    queueCapeOrderReconcile();
+  };
+
+  const restoreInjectedCapeCards = () => {
+    for (const card of injectedCapeCards.values()) placeInjectedCapeCard(card);
+    queueCapeOrderReconcile();
+  };
 
   /**
    * Create a cape card.
@@ -215,35 +406,33 @@ window.addEventListener("superstorage-ready", async () => {
    * @param {boolean} showAmount
    * @param {string} redirect
    */
-  function createCapeCard(capes, title, callback = () => console.log("Successfully made cape card!"), showAmount = false, redirect = null) {
+  function createCapeCard(capes, title, callback = () => {}, showAmount = false, redirect = null) {
     const [firstWord, ...rest] = title.split(" ");
     const cardId = title.toLowerCase().replace(/\s+/g, "-");
 
-    const cardDiv = document.createElement("div");
+    const cardDiv = document.createElement("section");
     cardDiv.id = cardId;
-    cardDiv.className = "card mb-3";
+    cardDiv.className = "classic-card capes";
+    cardDiv.dataset.nmceCapeCard = cardId;
 
     const nameText = `${redirect ? `<a href="${redirect}" target="_blank" rel="nofollow noopener noreferrer">${firstWord}</a>` : firstWord} ${rest.join(" ")}${showAmount ? ` (${capes.filter(cape => !cape.missing).length})` : ""}`;
 
     cardDiv.innerHTML = `
-    <div class="card-header py-1 nmce-tools-header">
-      <strong>${nameText}</strong>
+    <h2 class="nmce-tools-header">
+      <span class="nmce-header-label">${nameText}</span>
       <div class="nmce-header-controls"></div>
-    </div>
-    <div class="card-body text-center" style="padding: 3px; width: 324px; margin: auto;"></div>
+    </h2>
+    <div class="cape-list nmce-injected-cape-list"></div>
   `;
 
-    const cardBody = cardDiv.querySelector(".card-body");
+    const cardBody = cardDiv.querySelector(".cape-list");
 
     capes.forEach(cape => {
       createCape(cape.src, cardBody, cape.name, cape.description, cape.redirect ?? cape, cape.onJava, cape.missing);
     });
 
-    const colDiv = document.querySelector(".col-md-auto.order-md-1");
-    const cardDivs = colDiv.querySelectorAll(".card.mb-3");
-    (cardDivs.length > 2)
-      ? colDiv.insertBefore(cardDiv, cardDivs[2].nextSibling)
-      : colDiv.appendChild(cardDiv);
+    injectedCapeCards.set(cardId, cardDiv);
+    placeInjectedCapeCard(cardDiv);
 
     callback(cardDiv);
   }
@@ -284,12 +473,15 @@ window.addEventListener("superstorage-ready", async () => {
 
       drawFrame(0);
       const frames = countCapeFrames(image);
-      if (frames > 1) playCape(frames, drawFrame);
+      if (frames > 1) registerAnimatedCapePreview(canvas, frames, drawFrame);
       attachCapeEvents(); // only attach once
     };
 
     const link = document.createElement("a");
     link.href = redirect || src;
+    link.dataset.preview = "cape";
+    link.dataset.hash = hash;
+    link.dataset.src = src;
     if (onJava) link.dataset.onJava = "";
     link.dataset.toggle = "tooltip";
     link.dataset.html = "true";
@@ -345,22 +537,109 @@ window.addEventListener("superstorage-ready", async () => {
 
   const fixPauseBtn = () => {
     const btn = document.querySelector("#play-pause-btn");
+    if (!btn) return;
+    btn.hidden = false;
     const icon = btn.querySelector("i");
+    if (!icon) return;
     icon.className = paused ? "fas fa-play" : "fas fa-pause";
+    btn.setAttribute('aria-pressed', String(!paused));
+    btn.title = paused ? (btn.dataset.play || 'Play') : (btn.dataset.pause || 'Pause');
+    btn.setAttribute('aria-label', btn.title);
 
     btn.onclick = () => {
       paused = !paused;
       icon.className = paused ? "fas fa-play" : "fas fa-pause";
+      btn.setAttribute('aria-pressed', String(!paused));
+      btn.title = paused ? (btn.dataset.play || 'Play') : (btn.dataset.pause || 'Pause');
+      btn.setAttribute('aria-label', btn.title);
       localStorage.setItem("animate", !paused);
+      localStorage.setItem('namemc_animate', String(!paused));
       skinViewer.animation.paused = paused;
     };
   };
 
   const getCapeScale = ({ width, height }) => {
-    if (width / 22 === height / 17) return width / 22;
-    if (width / 46 === height / 22) return width / 46;
-    return width / 64;
+    if (width % 64 === 0 && (width === height || width === height * 2)) return width / 64;
+    if (height % 22 === 0) return height / 22;
+    if (height % 17 === 0) return height / 17;
+    return 1;
   };
+
+  const syncNativeCapePreviewWidths = (root = document) => {
+    for (const image of root.querySelectorAll('[data-preview="cape"] img')) {
+      const resize = () => {
+        if (!image.naturalWidth || !image.naturalHeight) return;
+        const scale = getCapeScale({ width: image.naturalWidth, height: image.naturalHeight });
+        const width = `${4 * image.naturalWidth / scale}px`;
+        if (image.style.width !== width) image.style.width = width;
+      };
+      if (image.complete) resize();
+      else if (!image.dataset.nmceCapeResizeBound) {
+        image.dataset.nmceCapeResizeBound = 'true';
+        image.addEventListener('load', resize, { once: true });
+      }
+    }
+  };
+
+  const registerNativePreviewTextures = (root = document) => {
+    window.namemc ||= {};
+    window.namemc.images ||= {};
+    for (const preview of root.querySelectorAll('[data-preview][data-hash][data-src]')) {
+      window.namemc.images[preview.dataset.hash] ||= { src: preview.dataset.src };
+    }
+  };
+
+  const bindNativeProfilePreviews = (root = document) => {
+    const bind = (preview, type) => {
+      if (preview.dataset.nmceViewerBound === 'true') return;
+      preview.dataset.nmceViewerBound = 'true';
+
+      const show = () => {
+        const viewer = window.skinViewer;
+        const source = preview.dataset.src;
+        if (!viewer || !source) return;
+
+        for (const option of document.querySelectorAll(`[data-preview="${type}"]`)) {
+          const active = option.dataset.src === source;
+          option.classList.toggle('wearing', active);
+          option.classList.toggle('skin-button-selected', active);
+        }
+
+        if (lastNativePreviewSource[type] === source) return;
+        lastNativePreviewSource[type] = source;
+
+        if (type === 'skin') {
+          currentSkinId = preview.dataset.hash || currentSkinId;
+          currentDataModel = preview.dataset.model || currentDataModel;
+          viewer.loadSkin(source, { model: currentDataModel });
+        } else {
+          currentCape = preview.dataset.hash || currentCape;
+          nmceCape = false;
+          viewer.loadCape(source);
+        }
+        fixPauseBtn();
+      };
+
+      preview.addEventListener('pointerenter', show);
+      preview.addEventListener('focus', show);
+      preview.addEventListener('touchmove', show, { passive: true });
+      if (preview.matches(':hover, :focus')) show();
+    };
+
+    root.querySelectorAll('[data-preview="skin"][data-src]').forEach(preview => bind(preview, 'skin'));
+    root.querySelectorAll('[data-preview="cape"][data-src]').forEach(preview => bind(preview, 'cape'));
+  };
+
+  const syncAstroProfileContracts = (root = document) => {
+    registerNativePreviewTextures(root);
+    syncNativeCapePreviewWidths(root);
+    bindNativeProfilePreviews(root);
+  };
+
+  document.addEventListener('profile-updated', () => {
+    syncAstroProfileContracts();
+    restoreInjectedCapeCards();
+  });
 
   const countCapeFrames = ({ width, height }) => Math.floor(height / (width / 2));
 
@@ -407,7 +686,9 @@ window.addEventListener("superstorage-ready", async () => {
 
     const syncElytraVisibility = () => {
       if (!elytraBtn) return;
-      elytraBtn.classList.toggle("nmce-hide-no-cape", hideElytra || !hasCape);
+      const shouldHide = hideElytra || !hasCape;
+      elytraBtn.hidden = shouldHide;
+      elytraBtn.classList.toggle("nmce-hide-no-cape", shouldHide);
     };
 
     // Preserve NameMC's Elytra selection whenever Extras changes the cape.
@@ -437,8 +718,9 @@ window.addEventListener("superstorage-ready", async () => {
       return result;
     };
 
-    waitForSelector("#elytra-btn", button => {
+    waitForSelector("#elytra-btn, [data-profile-part=\"viewer\"] [data-elytra]", button => {
       elytraBtn = button;
+      if (!elytraBtn.id) elytraBtn.id = 'elytra-btn';
       syncElytraVisibility();
       if (elytraBtn.dataset.nmceViewerBound === "true") return;
       elytraBtn.dataset.nmceViewerBound = "true";
@@ -465,7 +747,8 @@ window.addEventListener("superstorage-ready", async () => {
 
   const createLayerBtn = () => {
     if (hideLayers) return;
-    waitForSelector("#play-pause-btn", btn => {
+    waitForSelector("#play-pause-btn, [data-profile-part=\"viewer\"] [data-play]", btn => {
+      if (!btn.id) btn.id = 'play-pause-btn';
       if (document.querySelector("#layer-btn")) return;
       const layerBtn = document.createElement("button");
       layerBtn.id = "layer-btn";
@@ -479,7 +762,8 @@ window.addEventListener("superstorage-ready", async () => {
 
   const createStealBtn = () => {
     if (hideSkinStealer) return;
-    waitForSelector("#play-pause-btn", btn => {
+    waitForSelector("#play-pause-btn, [data-profile-part=\"viewer\"] [data-play]", btn => {
+      if (!btn.id) btn.id = 'play-pause-btn';
       const username = getProfileUsername();
       if (!username || document.querySelector("#steal-btn")) return;
 
@@ -526,7 +810,7 @@ window.addEventListener("superstorage-ready", async () => {
     for (let i = 0; i < rows.length; i++) {
       const desktop = rows[i];
       if (desktop.classList.contains("d-lg-none")) continue;
-      const cell = desktop.querySelector("td:nth-child(2)");
+      const cell = desktop.querySelector("td:nth-child(2), td.past-name");
 
       if (cell && cell.textContent.trim() === "—") {
         desktop.classList.toggle("d-none", hide);
@@ -541,22 +825,15 @@ window.addEventListener("superstorage-ready", async () => {
     updateMobileBorders(historyCard);
   };
 
-  // fix bug
-  waitForFunc("skin3d", () => {
-    window.skin3d.canvas = null;
-  });
-
-  waitForFunc("updateSkin", () => {
-    window.updateSkin = () => { }
-  });
-
-  waitForFunc("animateSkin", () => {
-    window.animateSkin = () => { }
-  });
-
-  waitForFunc("initializeSkin", () => {
-    window.initializeSkin = () => { }
-  });
+  // Legacy NameMC exposed these renderer globals. Disable them only on legacy
+  // pages; Astro is stopped earlier at custom-element registration, so polling
+  // forever for globals that no longer exist would waste a timer per function.
+  if (!document.documentElement.hasAttribute('data-theme')) {
+    waitForFunc("skin3d", () => { window.skin3d.canvas = null; });
+    waitForFunc("updateSkin", () => { window.updateSkin = () => { }; });
+    waitForFunc("animateSkin", () => { window.animateSkin = () => { }; });
+    waitForFunc("initializeSkin", () => { window.initializeSkin = () => { }; });
+  }
 
   if (!hideCreatedAt) {
     window.addEventListener("message", (json) => {
@@ -592,7 +869,7 @@ window.addEventListener("superstorage-ready", async () => {
     });
   }
 
-  waitForSelector('#uuid-select', async (uuid_select) => {
+  waitForSelector('#uuid-select, [data-profile-part="identity"] #uuid, section.identity #uuid', async (uuid_select) => {
     var username = getProfileUsername();
     if (!username) return;
 
@@ -646,10 +923,10 @@ window.addEventListener("superstorage-ready", async () => {
 
     // fix uuid select
     uuid_select.onclick = (e) => {
-      if (e.pointerType === 0 || e.target.tagName === "OPTION") document.querySelector("#uuid-select").blur();
+      if (e.pointerType === 0 || e.target.tagName === "OPTION") uuid_select.blur();
     }
 
-    var profileBody = document.querySelector(".profile-column-right .card-body.py-1");
+    var profileBody = document.querySelector(".profile-column-right .card-body.py-1, [data-profile-part=\"identity\"] .profile-facts, section.identity .profile-facts");
 
     // create layer buttons
     setTimeout(createLayerBtn);
@@ -670,15 +947,21 @@ window.addEventListener("superstorage-ready", async () => {
 
       var elements = descText.match(/\[.*?\)/g);
       if (elements && elements.length > 0) {
-        for (el of elements) {
-          let text = el.match(/\[(.*?)\]/)[1];
-          let url = el.match(/\((.*?)\)/)[1];
-          let aTag = document.createElement("a");
-          let urlHref = new URL(url);
-          urlHref.protocol = "https:";
-          aTag.href = urlHref;
+        for (const el of elements) {
+          const text = el.match(/\[(.*?)\]/)[1];
+          const url = el.match(/\((.*?)\)/)[1];
+          let urlHref;
+          try {
+            urlHref = new URL(url, location.origin);
+          } catch {
+            continue;
+          }
+          if (!['http:', 'https:'].includes(urlHref.protocol)) continue;
+          const aTag = document.createElement("a");
+          aTag.href = urlHref.href;
           aTag.textContent = text;
           aTag.target = '_blank';
+          aTag.rel = 'noopener noreferrer';
           descText = descText.replace(el, aTag.outerHTML)
         }
       }
@@ -714,9 +997,9 @@ window.addEventListener("superstorage-ready", async () => {
       return controls;
     };
 
-    watchSelector('.card-header a[href*="/my-profile/switch"]', (editLink) => {
-      // Avoid double-processing
+    const replaceProfileEditLink = (editLink) => {
       if (editLink.dataset.replaced) return;
+      if (!/^edit$/i.test(editLink.textContent.trim())) return;
       editLink.dataset.replaced = "true";
 
       // replace (edit) and Copy with icons
@@ -733,9 +1016,33 @@ window.addEventListener("superstorage-ready", async () => {
       editLink.classList.add("color-inherit");
       editLink.title = "Edit";
 
-      const header = editLink.closest('.card-header');
+      const header = editLink.closest('.card-header, .gallery-header') || editLink.closest('h2');
       if (header) ensureHeaderControls(header).append(editLink);
+    };
+
+    const editLinkSelector = [
+      'main article.profile section.identity a[href^="/my-profile/switch"][href*="redirect="]',
+      'main article.profile section.history a[href^="/my-profile/switch"][href*="redirect="]',
+      'main article.profile section.gallery a[href^="/my-profile/switch"][href*="redirect="]',
+      'main article.profile section.capes a[href^="/my-profile/switch"][href*="redirect="]',
+      'main .card-header a[href^="/my-profile/switch"][href*="redirect="]'
+    ].join(',');
+
+    const reconcileProfileEditLinks = (root = document) => {
+      if (root.nodeType === Node.ELEMENT_NODE && root.matches?.(editLinkSelector)) {
+        replaceProfileEditLink(root);
+      }
+      root.querySelectorAll?.(editLinkSelector).forEach(replaceProfileEditLink);
+    };
+
+    reconcileProfileEditLinks();
+    const editLinkObserver = new MutationObserver(mutations => {
+      mutations.forEach(mutation => mutation.addedNodes.forEach(reconcileProfileEditLinks));
     });
+    editLinkObserver.observe(document.documentElement, { childList: true, subtree: true });
+    const retireEditLinkObserver = () => setTimeout(() => editLinkObserver.disconnect(), 10000);
+    if (document.readyState === 'complete') retireEditLinkObserver();
+    else window.addEventListener('load', retireEditLinkObserver, { once: true });
 
     waitForTooltip(() => {
       const popoverElements = [...document.querySelectorAll('[data-bs-content]')];
@@ -746,8 +1053,15 @@ window.addEventListener("superstorage-ready", async () => {
       }));
     });
 
-    waitForSelector('.profile-column-right .card-body.py-1 > div:nth-child(2)', (views) => {
-      views.outerHTML += `
+    waitForSelector('.profile-column-right .card-body.py-1 > div:nth-child(2), section.identity .profile-facts > dl:first-of-type', (views) => {
+      if (views.matches('dl')) {
+        if (!hideCreatedAt && !document.getElementById('created-at-section')) {
+          views.insertAdjacentHTML('beforeend', `<div id="created-at-section"><dt>Created At</dt><dd id="cdate" class="saving"><span>•</span><span>•</span><span>•</span></dd></div>`);
+        }
+        if (linksTextArea && !views.querySelector('[data-nmce-profile-links]')) {
+          views.insertAdjacentHTML('beforeend', `<div data-nmce-profile-links><dt>Links</dt><dd>${linksTextArea}</dd></div>`);
+        }
+      } else views.outerHTML += `
       ${!hideCreatedAt ? `<div class="row g-0" id="created-at-section">
         <div class="col col-lg-3"><strong>Created At</strong></div>
         <div id="cdate" class="col-auto saving"><span>•</span><span>•</span><span>•</span></div>
@@ -773,6 +1087,8 @@ window.addEventListener("superstorage-ready", async () => {
             emojiImg.draggable = false;
             emojiImg.src = emojiOverride.image_src;
             emojiImg.classList.add("emoji");
+            emojiImg.width = 16;
+            emojiImg.height = 16;
             emojiImg.id = "emoji_override";
             emojiImg.title = emojiOverride.tooltip_text;
             waitForTooltip(() => {
@@ -786,15 +1102,30 @@ window.addEventListener("superstorage-ready", async () => {
 
           const userBadgeIds = supabase_data.user_badges.filter(obj => obj.user === uuid).map(v => v.badge);
           if (userBadgeIds.length > 0) {
-            const socialsTitle = document.querySelector(".col-lg-3.pe-3 strong");
-            var hrEl = document.createElement("hr");
-            hrEl.classList.add("my-1");
-            if (!socialsTitle) profileBody.append(hrEl)
-
+            if (!profileBody || profileBody.querySelector('#badges')) return;
             const userBadges = supabase_data.badges.filter(b => userBadgeIds.includes(b.id));
+            if (!userBadges.length) return;
+
+            // Astro's optional Information block already begins with its own
+            // separator. Add an Extras separator only when that whole block is
+            // absent, otherwise Profile renders two adjacent horizontal rules.
+            const informationRow = [...profileBody.querySelectorAll('[data-fields] dl > div, :scope > dl > div')]
+              .find(row => row.querySelector(':scope > dt')?.textContent.trim() === 'Information');
+            const informationValue = informationRow?.querySelector(':scope > dd');
+            const hasInformation = Boolean(informationValue?.textContent.trim() || informationValue?.children.length);
+            const existingSeparator = profileBody.querySelector('[data-nmce-badges-separator]');
+            if (hasInformation) {
+              existingSeparator?.remove();
+            } else if (!existingSeparator) {
+              const separator = document.createElement('hr');
+              separator.className = 'my-1';
+              separator.dataset.nmceBadgesSeparator = '';
+              profileBody.append(separator);
+            }
+
             let badgeCardRange = document.createRange();
             let badgeCardHTML = badgeCardRange.createContextualFragment(`
-        <div class="row g-0 align-items-center">
+        <div class="row g-0 align-items-center" data-nmce-badges-row>
           <div class="col-auto col-lg-3 pe-3"><strong id="badgestitle">Badges</strong></div>
           <div class="col d-flex flex-wrap justify-content-end justify-content-lg-start" style="margin:0 -0.25rem" id="badges"></div>
         </div>
@@ -823,7 +1154,6 @@ window.addEventListener("superstorage-ready", async () => {
 
             waitForTooltip(() => {
               const badgesTitle = document.querySelector('#badgestitle');
-              badgesTitle.title = "Badges from NameMC Extras!";
               bootstrap.Tooltip.getOrCreateInstance(badgesTitle, {
                 placement: "top",
                 boundary: "viewport"
@@ -836,6 +1166,8 @@ window.addEventListener("superstorage-ready", async () => {
                 });
               });
             })
+            const badgesTitle = document.querySelector('#badgestitle');
+            if (badgesTitle) badgesTitle.title = "Badges from NameMC Extras!";
           }
         });
       }
@@ -852,8 +1184,8 @@ window.addEventListener("superstorage-ready", async () => {
 
     document.documentElement.append(gadgetIf);
 
-    waitForSelector('.profile-column-right .card.mb-3:has(.table > tbody > tr) > .card-header', (historyTitle) => {
-      const historyCard = historyTitle.parentElement;
+    waitForSelector('.profile-column-right .card.mb-3:has(.table > tbody > tr) > .card-header, [data-profile-part="history"] > h2', (historyTitle) => {
+      const historyCard = historyTitle.closest('[data-profile-part="history"], .card');
       const historyBody = historyCard.querySelector('tbody');
       const historyButtons = ensureHeaderControls(historyTitle);
       historyButtons.id = 'historyButtons';
@@ -886,7 +1218,7 @@ window.addEventListener("superstorage-ready", async () => {
 
       const reconcileHistory = () => {
         const hasHidden = [...historyCard.querySelectorAll('tbody tr:not(.d-lg-none)')]
-          .some(row => row.querySelector('td:nth-child(2)')?.textContent.trim() === '—');
+          .some(row => row.querySelector('td:nth-child(2), td.past-name')?.textContent.trim() === '—');
 
         histBtn.hidden = !hasHidden;
         histBtn.innerHTML = isHidden
@@ -940,7 +1272,8 @@ window.addEventListener("superstorage-ready", async () => {
           data.capes.sort((a, b) => b.user_count - a.user_count);
 
           waitForSupabase(({ java_capes = [], bedrock_capes = [] }) => {
-            const javaHashes = [...document.querySelectorAll(".cape-2d[data-cape]")].map(el => el.dataset.cape);
+            const javaHashes = [...document.querySelectorAll(".cape-2d[data-cape], [data-profile-part=\"wardrobe\"] [data-preview=\"cape\"][data-hash]")]
+              .map(el => el.dataset.cape || el.dataset.hash);
             const javaCapes = java_capes.filter(cape => javaHashes.includes(cape.namemc_cape_hash)).map(cape => cape.bedrock_equivalent);
             const bedrockIds = data.capes.map(cape => cape.id);
             const missingCapes = bedrock_capes.filter(cape => javaCapes.includes(cape.id) && !bedrockIds.includes(cape.id));
@@ -951,7 +1284,7 @@ window.addEventListener("superstorage-ready", async () => {
               ...missingCapes.map(cape => createTemplate(cape, `${cape.name} (Java only)`, true))
             ];
 
-            const cardHeader = document.querySelector(".card:has(.cape-2d[data-cape]) .card-header");
+            const cardHeader = document.querySelector(".card:has(.cape-2d[data-cape]) .card-header, [data-profile-part=\"wardrobe\"] section.capes > h2");
             if (cardHeader) cardHeader.innerHTML = "Java " + cardHeader.innerText;
 
             createCapeCard(capeTemplates, "Bedrock Capes", (card) => {
@@ -977,15 +1310,15 @@ window.addEventListener("superstorage-ready", async () => {
         }).catch(() => { });
     }
 
-    waitForSVSelector('[data-skin-tabs] .skin-grid .skin-2d.skin-button', () => {
+    waitForSVSelector('[data-skin-tabs] .skin-grid .skin-2d.skin-button, [data-profile-part="wardrobe"] [data-gallery="worn"] a[data-preview="skin"] canvas', () => {
       setTimeout(createStealBtn);
 
-      var skins = [...document.querySelectorAll('[data-skin-tabs] .skin-grid .skin-2d.skin-button')]
+      var skins = [...document.querySelectorAll('[data-skin-tabs] .skin-grid .skin-2d.skin-button, [data-profile-part="wardrobe"] [data-gallery="worn"] a[data-preview="skin"] canvas')]
       var hasMultipleSkins = skins.length > 1;
       if (hasMultipleSkins) {
-        const skinsContainer = skins[0].closest('.skin-grid');
-        const skinsCard = skinsContainer?.closest('.card[data-skin-tabs], .card');
-        const skinsTitle = skinsCard?.querySelector(':scope > .card-header');
+        const skinsContainer = skins[0].closest('.skin-grid, [data-gallery="worn"]');
+        const skinsCard = skinsContainer?.closest('.card[data-skin-tabs], .card, section.gallery');
+        const skinsTitle = skinsCard?.querySelector(':scope > .card-header, :scope > .gallery-header');
         if (!skinsContainer || !skinsTitle) return;
 
         const skinControls = ensureHeaderControls(skinsTitle);
@@ -999,101 +1332,107 @@ window.addEventListener("superstorage-ready", async () => {
         const skinArtBtn = skinControls.querySelector('#skinArtBtn');
         const borderBtn = skinControls.querySelector('#borderBtn');
 
-        waitForImage(() => {
-          var resizedArt = document.createElement("canvas");
-          resizedArt.id = "resizedArt";
-          resizedArt.width = 72;
-          resizedArt.height = 24;
-          resizedArt.style.display = "none";
+        const getFaceSource = skin => {
+          const skinLink = skin.closest('a[data-preview="skin"]');
+          const skinHash = skin.dataset.id || skinLink?.dataset.hash;
+          return skin.dataset.face || skinLink?.dataset.face || (skinHash
+            ? `https://s.namemc.com/2d/skin/face.png?id=${encodeURIComponent(skinHash)}&scale=4`
+            : null);
+        };
 
-          document.body.append(resizedArt)
+        const loadFace = src => new Promise((resolve, reject) => {
+          const image = new Image();
+          image.crossOrigin = 'anonymous';
+          image.onload = () => resolve(image);
+          image.onerror = () => reject(new Error(`Unable to load skin face: ${src}`));
+          image.src = src;
+        });
 
-          var skinArtCanvas = document.createElement("canvas");
-          skinArtCanvas.id = "skinArtImage";
-          skinArtCanvas.width = rows * size;
-          skinArtCanvas.height = columns * size;
-          skinArtCanvas.style.display = "none";
+        const buildSkinArt = async () => {
+          const currentSkins = [...document.querySelectorAll('[data-skin-tabs] .skin-grid .skin-2d.skin-button, [data-profile-part="wardrobe"] [data-gallery="worn"] a[data-preview="skin"] canvas')];
+          const sources = currentSkins.map(getFaceSource).filter(Boolean);
+          if (!sources.length) throw new Error('No skin faces were found.');
 
-          document.body.append(skinArtCanvas)
+          // Promise.all preserves DOM order even when the images finish loading
+          // out of order. Keep the original 9x3 minimum art format, growing it
+          // vertically when a profile has more than 27 skins.
+          const images = await Promise.all(sources.map(loadFace));
+          const rowCount = Math.max(columns, Math.ceil(images.length / rows));
+          const fullSizeArt = document.createElement('canvas');
+          fullSizeArt.width = rows * size;
+          fullSizeArt.height = rowCount * size;
+          const context = fullSizeArt.getContext('2d');
+          context.imageSmoothingEnabled = false;
 
-          var ctx = skinArtImage.getContext("2d");
-          var skinArtImages = []
-
-          skins.forEach((skin) => {
-            var img = new Image();
-            img.onload = () => {
-              skinArtImages.push(img)
-
-              if (skinArtImages.length === skins.length) {
-                for (let i = 0; i < skinArtImages.length; i += rows) {
-                  const chunk = skinArtImages.slice(i, i + rows);
-                  chunk.forEach((image, j, array) => {
-                    if (array.length === rows) {
-                      ctx.drawImage(image, size * j, size * (i / rows))
-                    } else {
-                      var padding = ((rows - array.length) / 2) * size
-                      ctx.drawImage(image, padding + (size * j), size * (i / rows))
-                    }
-                  })
-                }
-              }
-
-              if (skins.length === skinArtImages.length) {
-                var rectx = resizedArt.getContext("2d");
-
-                var img2 = new Image();
-                img2.onload = () => {
-                  rectx.drawImage(img2, 0, 0, 72, 24);
-                  skinArtBtn.onclick = downloadSkinArt;
-                }
-
-                img2.src = skinArtImage.toDataURL();
-              }
-            };
-
-            img.src = skin.toDataURL();
+          images.forEach((image, index) => {
+            const row = Math.floor(index / rows);
+            const indexInRow = index % rows;
+            const imagesInRow = Math.min(rows, images.length - row * rows);
+            const padding = ((rows - imagesInRow) * size) / 2;
+            context.drawImage(image, padding + indexInRow * size, row * size, size, size);
           });
-        }, skins.at(-1).getAttribute("data-id"));
 
-        if (skinArt) {
-          skinsContainer.style.width = '312px';
-          skinsContainer.style.margin = '6px auto';
-          document.querySelectorAll('.skin-2d.skin-button').forEach(skin => {
-            skin.classList.add('skinart');
-          });
-        }
+          const art = document.createElement('canvas');
+          art.width = rows * 8;
+          art.height = rowCount * 8;
+          const artContext = art.getContext('2d');
+          artContext.imageSmoothingEnabled = false;
+          artContext.drawImage(fullSizeArt, 0, 0, art.width, art.height);
+          return art;
+        };
+
+        skinArtBtn.addEventListener('click', async event => {
+          event.preventDefault();
+          if (skinArtBtn.getAttribute('aria-busy') === 'true') return;
+          skinArtBtn.setAttribute('aria-busy', 'true');
+
+          try {
+            const art = await buildSkinArt();
+            const download = document.createElement('a');
+            download.href = art.toDataURL('image/png');
+            download.download = `${getProfileUsername() || 'skin'}-art.png`;
+            download.click();
+          } catch (error) {
+            console.error('[NameMC Extras] Failed to generate skin art.', error);
+          } finally {
+            skinArtBtn.removeAttribute('aria-busy');
+          }
+        });
+
+        const applySkinBorderState = () => {
+          // CSS changes only the borderless presentation. Do not rewrite the
+          // native gallery's inline geometry: doing so changes its flex wrap
+          // points and moves skins between rows when this setting is toggled.
+          skinsContainer.classList.toggle('nmce-skin-borders-hidden', skinArt);
+          skins.forEach(skin => skin.classList.toggle('skinart', skinArt));
+          const icon = borderBtn.querySelector('i');
+          if (icon) icon.className = `far fa-fw ${skinArt ? 'fa-border-all' : 'fa-border-style'}`;
+          borderBtn.setAttribute('aria-pressed', String(skinArt));
+        };
+
+        applySkinBorderState();
 
         borderBtn.onclick = () => {
-          if (!skinArt) {
-            skinsContainer.style.width = '312px';
-            skinsContainer.style.margin = '6px auto';
-            document.querySelectorAll('.skin-2d.skin-button').forEach(skin => {
-              skin.classList.add('skinart');
-            });
-            skinArt = true;
-            superStorage.setItem("skinArt", "true");
-            borderBtn.innerHTML = '<i class="far fa-fw fa-border-all">';
-          } else {
-            skinsContainer.style.width = '324px';
-            skinsContainer.style.margin = 'auto';
-            document.querySelectorAll('.skin-2d.skin-button').forEach(skin => {
-              skin.classList.remove('skinart');
-            });
-            skinArt = false;
-            superStorage.setItem("skinArt", "false");
-            borderBtn.innerHTML = '<i class="far fa-fw fa-border-style">';
-          }
+          skinArt = !skinArt;
+          superStorage.setItem("skinArt", String(skinArt));
+          applySkinBorderState();
         }
       }
     });
 
-    waitForSVSelector('.skin-3d', () => {
-      const oldContainer = document.querySelector('.skin-3d');
+    waitForSVSelector('.skin-3d, [data-profile-part="viewer"] skin-viewer canvas', () => {
+      const oldContainer = document.querySelector('.skin-3d, [data-profile-part="viewer"] skin-viewer canvas');
+      const nativeViewer = oldContainer.closest('skin-viewer');
+      const nativePlay = nativeViewer?.querySelector('[data-play]');
+      const nativeElytra = nativeViewer?.querySelector('[data-elytra]');
+      if (nativePlay && !nativePlay.id) nativePlay.id = 'play-pause-btn';
+      if (nativeElytra && !nativeElytra.id) nativeElytra.id = 'elytra-btn';
       oldContainer.classList.remove('skin-3d');
+      const hashFromAsset = (value) => value?.match(/\/([0-9a-f]{16,64})\.png(?:[?#]|$)/i)?.[1] || '';
       const newContainer = document.createElement('canvas');
-      newContainer.setAttribute('data-skin-hash', oldContainer.getAttribute('data-id'));
-      newContainer.setAttribute('data-cape-hash', oldContainer.getAttribute('data-cape'));
-      newContainer.setAttribute('data-model-type', oldContainer.getAttribute('data-model'));
+      newContainer.setAttribute('data-skin-hash', oldContainer.dataset.skinHash || oldContainer.getAttribute('data-id') || hashFromAsset(oldContainer.dataset.texture));
+      newContainer.setAttribute('data-cape-hash', oldContainer.dataset.capeHash || hashFromAsset(oldContainer.getAttribute('data-cape')) || oldContainer.getAttribute('data-cape') || '');
+      newContainer.setAttribute('data-model-type', oldContainer.dataset.modelType || oldContainer.getAttribute('data-model') || 'classic');
       newContainer.classList.add('drop-shadow')
       newContainer.classList.add('auto-size')
       newContainer.classList.add('align-top')
@@ -1126,6 +1465,43 @@ window.addEventListener("superstorage-ready", async () => {
 
       window.skinViewer = skinViewer;
 
+      // NameMC's Refresh module preserves a viewer only when the existing
+      // <skin-viewer> exposes refreshOutfit(). The native implementation is
+      // intentionally blocked, so provide the same bridge for skinview3d.
+      if (nativeViewer) {
+        nativeViewer.refreshOutfit = (nextViewer) => {
+          const nextCanvas = nextViewer?.querySelector('canvas');
+          if (!nextCanvas) return;
+
+          const nextSkinHash = nextCanvas.dataset.skinHash || nextCanvas.dataset.id || hashFromAsset(nextCanvas.dataset.texture);
+          const nextCapeHash = nextCanvas.dataset.capeHash || hashFromAsset(nextCanvas.dataset.cape);
+          const nextSkin = nextCanvas.dataset.texture || (nextSkinHash ? `https://s.namemc.com/i/${nextSkinHash}.png` : '');
+          const nextCape = nextCanvas.dataset.cape || (nextCapeHash ? `https://s.namemc.com/i/${nextCapeHash}.png` : '');
+          const nextModel = nextCanvas.dataset.modelType || nextCanvas.dataset.model || 'classic';
+
+          skinContainer.dataset.skinHash = nextSkinHash;
+          skinContainer.dataset.capeHash = nextCapeHash;
+          skinContainer.dataset.modelType = nextModel;
+          currentSkinId = nextSkinHash;
+          currentDataModel = nextModel;
+          currentCape = nextCapeHash;
+          nmceCape = false;
+          lastNativePreviewSource.skin = nextSkin || null;
+          lastNativePreviewSource.cape = nextCape || null;
+
+          if (nextSkin) skinViewer.loadSkin(nextSkin, { model: nextModel });
+          if (nextCape) skinViewer.loadCape(nextCape);
+          else skinViewer.loadCape(null);
+
+          const nextPoster = nextViewer.querySelector('[data-poster]');
+          const poster = nativeViewer.querySelector('[data-poster]');
+          if (nextPoster && poster) {
+            poster.dataset.poster = nextPoster.dataset.poster || '';
+            poster.alt = nextPoster.alt;
+          }
+        };
+      }
+
       skinViewer.fov = 38;
       skinViewer.camera.position.y = 22;
       skinViewer.camera.position.z = 57;
@@ -1153,8 +1529,15 @@ window.addEventListener("superstorage-ready", async () => {
       var skinHash = skinContainer.getAttribute('data-skin-hash');
       var capeHash = skinContainer.getAttribute('data-cape-hash');
       var model = skinContainer.getAttribute('data-model-type');
+      // Astro provides canonical texture URLs directly instead of populating the
+      // old global image cache. Mirror only the small cache contract used below.
+      window.namemc ||= {};
+      window.namemc.images ||= {};
+      if (skinHash) window.namemc.images[skinHash] ||= { src: `https://s.namemc.com/i/${skinHash}.png` };
+      if (capeHash) window.namemc.images[capeHash] ||= { src: `https://s.namemc.com/i/${capeHash}.png` };
+      syncAstroProfileContracts();
       var hasEars = false;
-      var optifineSelected = document.querySelector('a[href*="optifine.net/banners"] .skin-button-selected');
+      var optifineSelected = document.querySelector('form[action*="optifine.net/banners"] [data-preview="cape"].wearing, a[href*="optifine.net/banners"] .skin-button-selected');
 
       waitForImage(async () => {
         // has ears
@@ -1231,17 +1614,18 @@ window.addEventListener("superstorage-ready", async () => {
             });
             el.classList.add('skin-button-selected');
             waitForImage(() => {
-              currentSkinId = el.getAttribute('data-id');
-              currentDataModel = el.getAttribute('data-model');
+              const link = el.closest('a[data-preview="skin"]');
+              currentSkinId = el.getAttribute('data-id') || link?.dataset.hash;
+              currentDataModel = el.getAttribute('data-model') || link?.dataset.model;
               skinViewer.loadSkin(window.namemc.images[currentSkinId].src, {
                 model: currentDataModel
               });
-            }, el.getAttribute('data-id'));
+            }, currentSkinId);
           }
         });
 
         // fix pause button
-        setTimeout(fixPauseBtn, 1000);
+        fixPauseBtn();
 
         // capes
         document.querySelectorAll('.cape-2d').forEach((el, _, els) => {
@@ -1250,15 +1634,24 @@ window.addEventListener("superstorage-ready", async () => {
               el.classList.remove('skin-button-selected');
             });
             el.classList.add('skin-button-selected');
-            currentCape = el.getAttribute('data-cape');
+            currentCape = el.getAttribute('data-cape') || el.dataset.hash;
             nmceCape = false;
-            waitForImage(() => {
-              skinViewer.loadCape(window.namemc.images[el.getAttribute('data-cape')].src);
-            }, el.getAttribute('data-cape'));
+            const capeSource = el.dataset.src || window.namemc.images[currentCape]?.src;
+            if (capeSource) skinViewer.loadCape(capeSource);
             setTimeout(fixPauseBtn);
           }
         });
-        document.querySelector("#uuid-select").value = uuidFormat2;
+        // Match Profile.astro's stable selected-index contract. Option values
+        // are the rendered UUID strings, not the format names.
+        const uuidFormatAliases = {
+          compact: 'hyphenless',
+          'no-dashes': 'hyphenless',
+          int: 'int-array'
+        };
+        const uuidFormats = ['standard', 'hyphenless', 'int-array'];
+        const normalizedUuidFormat = uuidFormatAliases[uuidFormat2] || uuidFormat2;
+        const preferredUuidIndex = uuidFormats.indexOf(normalizedUuidFormat);
+        uuid_select.selectedIndex = preferredUuidIndex >= 0 ? preferredUuidIndex : 0;
       }, skinHash);
     });
     if (pinned) {
