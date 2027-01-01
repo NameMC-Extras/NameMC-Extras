@@ -38,9 +38,7 @@ waitForSelector("body", (body) => {
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title" id="unfollow-non-followers-label">Unfollow Non-Followers</h5>
-                    <button type="button" class="close" data-bs-dismiss="modal" aria-label="Close">
-                        <span aria-hidden="true">×</span>
-                    </button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body" id="unfollow-non-followers-body">
                     <div id="unfollow-init-view">

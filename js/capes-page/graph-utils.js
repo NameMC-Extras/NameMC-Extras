@@ -2305,9 +2305,7 @@ function createUsageGraphCard(capeId) {
         <div class="modal-content">
           <div class="modal-header">
             <h5 class="modal-title">Cape Usage Statistics</h5>
-            <button type="button" class="btn" id="close-modal" aria-label="Close">
-              <i class="fas fa-times"></i>
-            </button>
+            <button type="button" class="btn-close" id="close-modal" aria-label="Close"></button>
           </div>
           <div class="modal-body">
             <div class="mb-3">

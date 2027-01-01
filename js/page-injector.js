@@ -120,8 +120,11 @@
             modal.classList.add('show');
             backdrop.classList.add('show');
             modal.dispatchEvent(new Event('shown.bs.modal'));
-            modal.querySelector('[data-bs-dismiss="modal"], button, input, select, textarea, a[href]')
-                ?.focus?.({ preventScroll: true });
+            // Focus the dialog itself on open. Focusing the first control made
+            // close-only modals appear as though their close button was
+            // permanently selected; keyboard users still reach it with Tab.
+            if (!modal.hasAttribute('tabindex')) modal.tabIndex = -1;
+            modal.focus({ preventScroll: true });
         }));
     };
 
@@ -914,9 +917,7 @@ observer.observe(window.top.document.documentElement, {
                     <div class="modal-content">
                         <div class="modal-header py-2">
                             <h5 class="modal-title" id="settingsModalLabel">NameMC Extras Settings</h5>
-                            <button type="button" class="btn ms-auto" data-bs-dismiss="modal" aria-label="Close">
-                                <i class="fas fa-times"></i>
-                            </button>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                         </div>
                         <div class="modal-body pb-0">
                             <div class="settings-columns">

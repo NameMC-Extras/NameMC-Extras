@@ -10,13 +10,105 @@
     font-size: 0.7rem;
 }
 
-.pinned-card {
-    transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+/* The pinned page was originally built against Bootstrap. NameMC's Astro
+   shell no longer ships Bootstrap's grid, typography, or badge components, so
+   keep their established proportions local to this custom page. */
+#pinned-cards-row {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    width: 100%;
 }
 
-.pinned-card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+#pinned-cards-row > .pinned-card-column {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+}
+
+@media (min-width: 768px) {
+    #pinned-cards-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 992px) {
+    #pinned-cards-row {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+.pinned-card .pinned-card-header {
+    gap: .5rem;
+    min-height: 3rem;
+}
+
+.pinned-card .pinned-identity {
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
+    gap: .5rem;
+    min-width: 0;
+}
+
+.pinned-card .pinned-username {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+.pinned-card .pinned-username-link {
+    display: block;
+    color: var(--accent, var(--primary, #236dad));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pinned-card .pinned-username-link:hover {
+    color: var(--link-hover, var(--accent, var(--primary, #236dad)));
+    text-decoration: underline;
+}
+
+.pinned-card .pinned-rank-badge {
+    display: inline-block;
+    flex: 0 0 auto;
+    padding: .35em .65em;
+    color: #fff;
+    font-size: .75rem;
+    font-weight: 700;
+    line-height: 1;
+    text-align: center;
+    white-space: nowrap;
+    vertical-align: baseline;
+    background: var(--secondary, #6c757d);
+    border: 0;
+    border-radius: 50rem;
+}
+
+.pinned-card .pinned-rank-badge[data-rank="emerald"] {
+    color: #fff !important;
+    background: #0a0 !important;
+}
+
+.pinned-card .pinned-stats {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 !important;
+    width: 100%;
+}
+
+.pinned-card .pinned-stats > .pinned-stat {
+    box-sizing: border-box;
+    width: auto;
+    min-width: 0;
+    padding-inline: .25rem;
+}
+
+.pinned-card .pinned-stats > .pinned-stat:nth-child(2) {
+    border-inline: 1px solid rgba(var(--ne-btn-rgb, 13, 110, 253), .2);
 }
 
 .pin-user-btn {

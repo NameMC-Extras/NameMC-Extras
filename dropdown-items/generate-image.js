@@ -57,9 +57,7 @@ if (profiles.length > 0) {
             <div class="modal-content" style="width:fit-content">
                 <div class="modal-header">
                     <h5 class="modal-title" id="profilesImageModalTitle">Generated Profiles Image</h5>
-                    <button type="button" class="btn" id="modalClose" data-bs-dismiss="modal" aria-label="Close">
-                        <span aria-hidden="true">&times;</span>
-                    </button>
+                    <button type="button" class="btn-close" id="modalClose" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body"></div>
                 <div class="modal-footer">

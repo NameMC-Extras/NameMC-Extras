@@ -282,18 +282,20 @@
         const remainingBadges = userProfile.badges.length - maxBadges;
 
         return `
-    <div class="col-lg-4 col-md-6 d-flex">
-        <div class="card h-100 w-100 position-relative overflow-hidden" style="min-height: 480px;">
+    <div class="col-lg-4 col-md-6 d-flex pinned-card-column">
+        <div class="card h-100 w-100 position-relative overflow-hidden pinned-card" style="min-height: 480px;">
             <!-- Header with username and unpin button -->
-            <div class="card-header d-flex justify-content-between align-items-center py-2 px-3 border-0" style="background: linear-gradient(135deg, rgba(var(--ne-btn-rgb, 13, 110, 253), 0.1), rgba(var(--ne-btn-rgb, 13, 110, 253), 0.05));">
-                <h6 class="mb-0 text-truncate me-2">
-                    <a href="/profile/${encodeURIComponent(userProfile.username)}" class="text-decoration-none fw-bold">
-                        ${escapeHtml(userProfile.username)}
-                    </a>
-                </h6>
-                ${userProfile.rank ? `
-                <span class="badge" style="background-color: ${userProfile.rank.toLowerCase() === 'emerald' ? '#0A0' : '#F00'}!important; font-size: 0.65rem;">${escapeHtml(userProfile.rank)}</span>
-                ` : ''}
+            <div class="card-header d-flex justify-content-between align-items-center py-2 px-3 border-0 pinned-card-header" style="background: linear-gradient(135deg, rgba(var(--ne-btn-rgb, 13, 110, 253), 0.1), rgba(var(--ne-btn-rgb, 13, 110, 253), 0.05));">
+                <div class="pinned-identity">
+                    <div class="mb-0 text-truncate pinned-username">
+                        <a href="/profile/${encodeURIComponent(userProfile.username)}" class="text-decoration-none fw-bold pinned-username-link">
+                            ${escapeHtml(userProfile.username)}
+                        </a>
+                    </div>
+                    ${userProfile.rank ? `
+                    <span class="badge pinned-rank-badge" data-rank="${escapeHtml(userProfile.rank.toLowerCase())}">${escapeHtml(userProfile.rank)}</span>
+                    ` : ''}
+                </div>
                 <button class="unpin-btn btn ms-auto" 
                         data-uuid="${userProfile.uuid}" 
                         title="Remove from pinned users" 
@@ -318,16 +320,16 @@
 
                 <!-- Statistics Section (Separate from skin) -->
                 <div class="px-3 py-2" style="background: linear-gradient(135deg, rgba(var(--ne-btn-rgb, 13, 110, 253), 0.08), rgba(var(--ne-btn-rgb, 13, 110, 253), 0.02)); border-top: 1px solid rgba(var(--ne-btn-rgb, 13, 110, 253), 0.15);">
-                    <div class="row text-center small">
-                        <div class="col-4">
+                    <div class="row text-center small pinned-stats">
+                        <div class="col-4 pinned-stat">
                             <div class="fw-bold">${userProfile.views ? userProfile.views.toLocaleString() : '0'}</div>
                             <div class="text-muted" style="font-size: 0.75rem;">Views</div>
                         </div>
-                        <div class="col-4 border-start border-end" style="border-color: rgba(var(--ne-btn-rgb, 13, 110, 253), 0.2) !important;">
+                        <div class="col-4 border-start border-end pinned-stat" style="border-color: rgba(var(--ne-btn-rgb, 13, 110, 253), 0.2) !important;">
                             <div class="fw-bold">${userProfile.followersCount.toLocaleString() || '0'}</div>
                             <div class="text-muted" style="font-size: 0.75rem;">Followers</div>
                         </div>
-                        <div class="col-4">
+                        <div class="col-4 pinned-stat">
                             <div class="fw-bold">${userProfile.followingCount.toLocaleString() || '0'}</div>
                             <div class="text-muted" style="font-size: 0.75rem;">Following</div>
                         </div>

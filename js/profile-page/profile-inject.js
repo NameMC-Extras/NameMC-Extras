@@ -177,81 +177,6 @@ const waitForTooltip = (callback) => {
 const getProfileUsername = () =>
   document.querySelector('main h1[translate="no"]')?.textContent.trim();
 
-// Astro includes the ready-to-render face URL on each gallery canvas, but its
-// gallery module may not hydrate until well after the markup is visible. Paint
-// faces as the canvases stream into the document so the gallery is not left
-// blank while the rest of the profile initializes. The native module can still
-// redraw the same canvases later; this only improves the first paint.
-const profileFaceImages = new Map();
-const getProfileFaceImage = src => {
-  let image = profileFaceImages.get(src);
-  if (image) return image;
-
-  image = new Image();
-  image.crossOrigin = 'anonymous';
-  image.decoding = 'async';
-  image.fetchPriority = 'high';
-  image.src = src;
-  profileFaceImages.set(src, image);
-  return image;
-};
-
-const paintProfileFace = canvas => {
-  if (!(canvas instanceof HTMLCanvasElement) || canvas.dataset.nmceFacePaintBound) return;
-
-  const src = canvas.dataset.face;
-  if (!src) return;
-  canvas.dataset.nmceFacePaintBound = 'true';
-
-  const skinLink = canvas.closest('a[data-preview="skin"]');
-  if (!skinLink) return;
-  const textureSrc = skinLink.dataset.src;
-  const imageSrc = textureSrc || src;
-  const image = getProfileFaceImage(imageSrc);
-
-  // Keep NameMC's canvas in place so its layout and event handling remain
-  // intact, but display our locally composited face above it. The raw texture is
-  // already preloaded by NameMC, so this avoids waiting for the separate face
-  // endpoint while still preventing a frame without the hat layer.
-  const preview = document.createElement('canvas');
-  preview.className = 'nmce-fast-skin-face';
-  preview.width = canvas.width || 32;
-  preview.height = canvas.height || 32;
-  preview.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;image-rendering:pixelated;';
-  skinLink.style.position = 'relative';
-  canvas.style.visibility = 'hidden';
-  canvas.insertAdjacentElement('afterend', preview);
-
-  const reveal = () => {
-    if (!preview.isConnected || !image.naturalWidth) return;
-    const context = preview.getContext('2d');
-    if (!context) return;
-    const scale = image.naturalWidth / 64;
-    context.imageSmoothingEnabled = false;
-    context.clearRect(0, 0, preview.width, preview.height);
-    context.drawImage(image, 8 * scale, 8 * scale, 8 * scale, 8 * scale, 0, 0, preview.width, preview.height);
-    // The second head layer occupies the same-sized region at x=40. Drawing it
-    // afterward preserves transparency and exactly matches Minecraft's model.
-    context.drawImage(image, 40 * scale, 8 * scale, 8 * scale, 8 * scale, 0, 0, preview.width, preview.height);
-    preview.hidden = false;
-  };
-  preview.hidden = !(image.complete && image.naturalWidth);
-  if (!preview.hidden) reveal();
-  else image.addEventListener('load', reveal, { once: true });
-
-  const restoreCanvas = () => {
-    profileFaceImages.delete(imageSrc);
-    preview.remove();
-    canvas.style.removeProperty('visibility');
-  };
-  image.addEventListener('error', restoreCanvas, { once: true });
-};
-
-watchSelector(
-  '[data-profile-part="wardrobe"] [data-gallery] canvas[data-face]',
-  paintProfileFace
-);
-
 window.addEventListener("superstorage-ready", async () => {
   const rows = 9;
   const columns = 3;
@@ -1578,11 +1503,12 @@ window.addEventListener("superstorage-ready", async () => {
         }).catch(() => { });
     }
 
+    const skinEntrySelector = '[data-skin-tabs] .skin-grid .skin-2d.skin-button, [data-profile-part="wardrobe"] [data-gallery="worn"] a[data-preview="skin"]';
     const skinFaceSelector = '[data-skin-tabs] .skin-grid .skin-2d.skin-button, [data-profile-part="wardrobe"] [data-gallery="worn"] a[data-preview="skin"] canvas';
-    waitFor(() => document.querySelectorAll(skinFaceSelector).length > 1, () => {
+    waitFor(() => document.querySelectorAll(skinEntrySelector).length > 1, () => {
       setTimeout(createStealBtn);
 
-      var skins = [...document.querySelectorAll(skinFaceSelector)]
+      var skins = [...document.querySelectorAll(skinEntrySelector)]
       var hasMultipleSkins = skins.length > 1;
       if (hasMultipleSkins) {
         const skinsContainer = skins[0].closest('.skin-grid, [data-gallery="worn"]');
@@ -1619,7 +1545,9 @@ window.addEventListener("superstorage-ready", async () => {
         });
 
         const buildSkinArt = async () => {
-          const currentSkins = [...document.querySelectorAll(skinFaceSelector)];
+          // Use gallery entries as the source of truth. Canvas nodes are an
+          // implementation detail of NameMC's renderer and may be replaced.
+          const currentSkins = [...document.querySelectorAll(skinEntrySelector)];
           const sources = currentSkins.map(getFaceSource).filter(Boolean);
           if (!sources.length) throw new Error('No skin faces were found.');
 
@@ -1930,9 +1858,23 @@ window.addEventListener("superstorage-ready", async () => {
     });
     if (pinned) {
       waitForFunc("UserDataUtils", () => {
-        waitForSelector('.profile-title .relationship .relation-buttons', (actions) => {
+        waitForSelector('.profile-title', (profileTitle) => {
           const userDataUtils = new UserDataUtils();
           if (document.getElementById('pin-user-btn')) return;
+
+          let relationship = profileTitle.querySelector(':scope > .relationship');
+          if (!relationship) {
+            relationship = document.createElement('div');
+            relationship.className = 'relationship nmce-profile-relationship';
+            profileTitle.append(relationship);
+          }
+
+          let actions = relationship.querySelector('.relation-buttons');
+          if (!actions) {
+            actions = document.createElement('div');
+            actions.className = 'relation-buttons';
+            relationship.append(actions);
+          }
 
           const pinButton = document.createElement('button');
           pinButton.type = 'button';
