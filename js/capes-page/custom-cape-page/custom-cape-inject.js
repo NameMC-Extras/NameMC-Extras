@@ -120,6 +120,111 @@ window.addEventListener("superstorage-ready", async () => {
 
   const categoryId = location.pathname.split("/")[2];
   const capeId = location.pathname.split("/")[3];
+
+const fetchGappleProfile = (() => {
+  // Mojang's session server is documented at roughly 400 requests per
+  // 10 seconds. Start at that ceiling, then adapt to the proxy's live capacity.
+  const baseInterval = 25;
+  const concurrency = 16;
+  const pending = [];
+  const requests = new Map();
+  const cacheKey = 'nmceGappleProfileNames';
+  const cacheLifetime = 15 * 60 * 1000;
+  let active = 0;
+  let interval = baseInterval;
+  let nextRequestAt = 0;
+  let successStreak = 0;
+  const wait = delay => new Promise(resolve => setTimeout(resolve, delay));
+
+  const readCache = () => {
+    try {
+      const value = JSON.parse(sessionStorage.getItem(cacheKey) || '{}');
+      return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const cache = readCache();
+  const cacheName = (uuid, name) => {
+    if (!name) return;
+    cache[uuid] = { name, expires: Date.now() + cacheLifetime };
+    try { sessionStorage.setItem(cacheKey, JSON.stringify(cache)); } catch { }
+  };
+
+  const throttle = async () => {
+    const startAt = Math.max(Date.now(), nextRequestAt);
+    nextRequestAt = startAt + interval;
+    await wait(Math.max(0, startAt - Date.now()));
+  };
+
+  const retryDelay = response => {
+    const header = response.headers.get('Retry-After');
+    if (header) {
+      const seconds = Number(header);
+      if (Number.isFinite(seconds)) return Math.max(1000, seconds * 1000);
+      const date = Date.parse(header);
+      if (Number.isFinite(date)) return Math.max(1000, date - Date.now());
+    }
+    return 5000;
+  };
+
+  const run = async task => {
+    try {
+      await throttle();
+      const response = await fetch(`https://api.gapple.pw/cors/sessionserver/${encodeURIComponent(task.uuid)}`);
+      if (response.status === 429) {
+        successStreak = 0;
+        interval = Math.min(250, Math.ceil(interval * 1.5));
+        if (task.attempt < 2) {
+          const delay = response.headers.has('Retry-After')
+            ? retryDelay(response)
+            : task.attempt === 0 ? 1000 : 3000;
+          setTimeout(() => {
+            pending.push({ ...task, attempt: task.attempt + 1 });
+            pump();
+          }, delay);
+          return;
+        }
+        task.resolve(null);
+        return;
+      }
+
+      if (response.ok && ++successStreak >= 20) {
+        interval = Math.max(baseInterval, interval - 10);
+        successStreak = 0;
+      }
+      const data = response.ok ? await response.json() : null;
+      cacheName(task.key, data?.name);
+      task.resolve(data);
+    } catch {
+      task.resolve(null);
+    } finally {
+      active--;
+      pump();
+    }
+  };
+
+  const pump = () => {
+    while (active < concurrency && pending.length) {
+      active++;
+      run(pending.shift());
+    }
+  };
+
+  return uuid => {
+    const key = String(uuid).toLowerCase();
+    const cached = cache[key];
+    if (cached?.name && cached.expires > Date.now()) return Promise.resolve({ name: cached.name });
+    if (requests.has(key)) return requests.get(key);
+    const request = new Promise(resolve => {
+      pending.push({ uuid, key, resolve, attempt: 0 });
+      pump();
+    });
+    requests.set(key, request);
+    return request;
+  };
+})();
   const nativeAnimatePreference = localStorage.getItem('namemc_animate');
   var paused = nativeAnimatePreference !== null
     ? nativeAnimatePreference !== 'true'
@@ -338,9 +443,7 @@ window.addEventListener("superstorage-ready", async () => {
         // Only Java users get API fetch
         const javaOwners = capeOwners.filter(a => a.java_uuid);
         const javaPromises = javaOwners.map(cape =>
-          fetch(`https://api.gapple.pw/cors/sessionserver/${cape.java_uuid}`)
-            .then(r => r.json())
-            .catch(() => null)
+          fetchGappleProfile(cape.java_uuid)
         );
 
         const javaNames = (await Promise.allSettled(javaPromises))
@@ -350,9 +453,7 @@ window.addEventListener("superstorage-ready", async () => {
       } else {
         // Standard capes: fetch all user data
         const promises = capeOwners.map(cape =>
-          fetch(`https://api.gapple.pw/cors/sessionserver/${cape.user}`)
-            .then(r => r.json())
-            .catch(() => null)
+          fetchGappleProfile(cape.user)
         );
 
         capeOwnerNames = (await Promise.allSettled(promises))

@@ -1438,8 +1438,33 @@ observer.observe(window.top.document.documentElement, {
     };
 
     const customPage = (page, name, title, icon, order = 0) => {
+        const isPage = location.pathname === `/extras/${page}`;
+
+        // Astro builds its desktop and compact menus independently. Waiting for
+        // the desktop Store link and then querying the mobile menu once created
+        // a race where direct mobile loads permanently missed every Extras item.
+        if (isAstro) {
+            waitForSelector('nav[aria-label="Main Menu"] .site-menu .menu-panel > a[href="https://store.namemc.com/category/emerald"]', (storeItem) => {
+                const mobileMenu = storeItem.parentElement;
+                if (!mobileMenu || mobileMenu.querySelector(`:scope > [data-extras-page="${page}"]`)) return;
+
+                const dropItem = document.createElement('a');
+                dropItem.id = page;
+                dropItem.href = `/extras/${page}`;
+                dropItem.dataset.extrasPage = page;
+                dropItem.dataset.extrasOrder = String(order);
+                dropItem.title = name;
+                if (isPage) dropItem.setAttribute('aria-current', 'page');
+
+                const dropIcon = document.createElement('i');
+                dropIcon.className = icon;
+                dropIcon.setAttribute('aria-hidden', 'true');
+                dropItem.append(dropIcon, name);
+                insertOrdered(dropItem, order, mobileMenu, storeItem);
+            });
+        }
+
         waitForSelector('.nav-link[href="https://store.namemc.com/category/emerald"], header .sections > a[href="https://store.namemc.com/category/emerald"]', (emeraldLink) => {
-            var isPage = location.pathname == "/extras/" + page;
             var storeNavBar = emeraldLink?.parentElement;
             if (!storeNavBar) return;
             const astroNav = storeNavBar.matches('.sections');
@@ -1463,24 +1488,6 @@ observer.observe(window.top.document.documentElement, {
                 ).firstElementChild;
                 insertOrdered(dropItem, order, dropMenu, dropDivider);
             });
-
-            if (astroNav) {
-                const mobileMenu = document.querySelector('header .site-menu .menu-panel');
-                if (mobileMenu && !mobileMenu.querySelector(`[data-extras-page="${page}"]`)) {
-                    const dropItem = document.createElement('a');
-                    dropItem.id = page;
-                    dropItem.href = `/extras/${page}`;
-                    dropItem.dataset.extrasPage = page;
-                    dropItem.dataset.extrasOrder = String(order);
-                    dropItem.title = name;
-                    const dropIcon = document.createElement('i');
-                    dropIcon.className = icon;
-                    dropIcon.setAttribute('aria-hidden', 'true');
-                    dropItem.append(dropIcon, name);
-                    const storeItem = mobileMenu.querySelector('a[href="https://store.namemc.com/category/emerald"]');
-                    insertOrdered(dropItem, order, mobileMenu, storeItem);
-                }
-            }
 
             if (isPage) {
                 root.classList.add('nmce-custom-page');
