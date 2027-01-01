@@ -1,3 +1,12 @@
+if (globalThis.nmceSkipPage) {
+  // Cloudflare owns the temporary challenge document; do not inject page code.
+} else {
+var fetchBridge = document.createElement('script');
+fetchBridge.src = chrome.runtime.getURL('js/fetch-bridge-client.js');
+fetchBridge.async = false;
+fetchBridge.onload = function() { this.remove(); };
+(document.head || document.documentElement).appendChild(fetchBridge);
+
 var nativeViewerBlocker = document.createElement('script');
 nativeViewerBlocker.src = chrome.runtime.getURL('js/profile-page/block-native-viewer.js');
 nativeViewerBlocker.onload = function() {
@@ -20,7 +29,9 @@ inject2.onload = function() {
 
 var inject3 = document.createElement('script');
 inject3.src = chrome.runtime.getURL('js/profile-page/profile-inject.js');
+inject3.async = false;
 inject3.onload = function() {
     this.remove();
 };
 (document.head || document.documentElement).appendChild(inject3);
+}

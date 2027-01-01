@@ -117,8 +117,7 @@
     const badgeHTMLCards = badges.map(b => getBadgeCardHTML(b, b.usersCount)).join("");
 
     const badgesHTML = document.createRange().createContextualFragment(`
-    <h1 class="text-center">Extras Badges</h1>
-    <hr class="mt-0">
+    <h1 class="nmce-section-title">Extras Badges</h1>
     <div class="mb-2">
       <div class="row gx-2 justify-content-center nmce-gallery-grid">
         ${badgeHTMLCards}

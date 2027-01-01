@@ -200,8 +200,7 @@
 
         if (modelParam) model = modelParam;
 
-        main.innerHTML = `<h1 class="text-center">Skin & Cape Tester</h1>
-        <hr class="mt-0">
+        main.innerHTML = `<h1 class="nmce-section-title">Skin & Cape Tester</h1>
         <div class="nmce-tester-layout">
           <div>
             <section class="classic-card nmce-viewer-card nmce-viewer-card-profile mb-3">
@@ -275,7 +274,7 @@
                     </div>
                     <div class="form-group" id="capemenu" style="display:none;"></div>
                   </div>
-                  <hr class="mt-0">
+                  <hr class="nmce-separator mt-0">
                   <div class="text-center">
                     <button class="btn btn-primary px-4" type="submit" id="apply">Apply</button>
                   </div>
@@ -455,7 +454,7 @@
 
             optifine.onchange = () => {
                 if (optifine.checked) {
-                    capemenu.innerHTML = `<hr style="margin: 0.7rem 0;">
+                    capemenu.innerHTML = `<hr class="nmce-separator">
             <label class="col-4 col-form-label" for="optifinecape"><strong>OptiFine Cape:</strong></label>
             <div class="form-group" id="optifinecape">
               <div>

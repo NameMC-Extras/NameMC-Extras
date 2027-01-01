@@ -36,7 +36,7 @@
                 this._supabaseParsed = raw ? JSON.parse(raw) : {};
                 return this._supabaseParsed;
             } catch (error) {
-                console.error('Error retrieving Supabase data:', error);
+                // Consumers retain their existing cached data.
                 return {};
             }
         }
@@ -293,7 +293,7 @@
                 const pinnedData = superStorage.getItem('namemc_pinned_users');
                 return pinnedData ? JSON.parse(pinnedData) : [];
             } catch (error) {
-                console.error('Error retrieving pinned users:', error);
+                // Pinned users are optional on network failure.
                 return [];
             }
         }
@@ -312,7 +312,7 @@
                 }
                 return true;
             } catch (error) {
-                console.error('Error pinning user:', error);
+                // The caller restores the unchanged UI state.
                 return false;
             }
         }
@@ -323,7 +323,7 @@
                 superStorage.setItem('namemc_pinned_users', JSON.stringify(filtered));
                 return true;
             } catch (error) {
-                console.error('Error unpinning user:', error);
+                // The caller restores the unchanged UI state.
                 return false;
             }
         }
@@ -335,7 +335,7 @@
                     const test = await this.fetchUserProfile(u.uuid)
                     profiles.push(test);
                 } catch (e) {
-                    console.error(`Error fetching profile for ${u.uuid}:`, e);
+                    // Skip profiles that are temporarily unavailable.
                 }
             }
             return profiles;

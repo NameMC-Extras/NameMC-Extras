@@ -1,6 +1,42 @@
 (async () => {
+    if (globalThis.nmceSkipPage) return;
     if (!document.contentType.startsWith('text/html')) return;
     if (window.location.hostname === 'store.namemc.com') return;
+
+    const bridgedOrigins = new Set([
+        'https://bedrockviewer.com'
+    ]);
+    document.addEventListener('nmce:fetch-json', async event => {
+        const request = event.target;
+        if (!(request instanceof HTMLMetaElement) || !request.dataset.nmceFetchRequest) return;
+
+        let url;
+        try {
+            url = new URL(request.dataset.url);
+            if (!bridgedOrigins.has(url.origin) || request.dataset.method !== 'GET') throw new Error();
+            const response = await fetch(url.href, {
+                method: 'GET',
+                credentials: 'omit',
+                cache: 'no-store',
+                referrerPolicy: 'no-referrer'
+            });
+            request.dataset.ok = String(response.ok);
+            request.dataset.status = String(response.status);
+            request.textContent = await response.text();
+        } catch {
+            request.dataset.ok = 'false';
+            request.dataset.status = '0';
+            request.textContent = '';
+        }
+        request.dispatchEvent(new Event('nmce:fetch-result'));
+    });
+
+    if (document.documentElement.hasAttribute('data-theme')) {
+        const tooltipCompat = document.createElement('script');
+        tooltipCompat.src = chrome.runtime.getURL('js/bootstrap-tooltip-compat.js');
+        tooltipCompat.onload = function () { this.remove(); };
+        (document.head || document.documentElement).appendChild(tooltipCompat);
+    }
 
     const root = document.documentElement;
     const isAstro = root.hasAttribute("data-theme");
@@ -76,7 +112,7 @@
         if (!modal.dataset.nmceOutsideCloseBound) {
             modal.dataset.nmceOutsideCloseBound = 'true';
             modal.addEventListener('pointerdown', event => {
-                if (event.target === modal) closeAstroModal(modal);
+                if (!event.target.closest?.('.modal-content')) closeAstroModal(modal);
             });
         }
 
@@ -112,7 +148,26 @@
             }
         });
         document.addEventListener('keydown', event => {
-            if (event.key === 'Escape') closeAstroModal(document.querySelector('.modal.show'));
+            const modal = document.querySelector('.modal.show');
+            if (!modal) return;
+            if (event.key === 'Escape') {
+                closeAstroModal(modal);
+                return;
+            }
+            if (event.key !== 'Tab') return;
+            const focusable = [...modal.querySelectorAll(
+                'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+            )].filter(element => element.getClientRects().length);
+            if (!focusable.length) return;
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
         });
     }
 
@@ -133,9 +188,19 @@
             return;
         }
 
-        if (copyButton.querySelector('.fa-copy')) return;
         const label = copyButton.textContent.trim().toLowerCase();
-        if (copyButton.id !== 'uuid-copy-button' && copyButton.dataset.select !== 'uuid' && label !== 'copy') return;
+        const isUuidCopy = copyButton.id === 'uuid-copy-button' || copyButton.dataset.select === 'uuid';
+        const existingIcon = copyButton.querySelector(':scope > .fa-copy');
+        const isCanonicalIcon = existingIcon
+            && copyButton.childNodes.length === 1
+            && copyButton.textContent.trim() === '';
+        if (isCanonicalIcon) {
+            copyButton.dataset.nmceCopyIcon = 'true';
+            copyButton.classList.add('color-inherit');
+            copyButton.title ||= 'Copy';
+            return;
+        }
+        if (!isUuidCopy && label !== 'copy' && !existingIcon && copyButton.dataset.nmceCopyIcon !== 'true') return;
 
         copyButton.dataset.nmceCopyIcon = 'true';
 
@@ -305,7 +370,7 @@ observer.observe(window.top.document.documentElement, {
             if (!match) continue;
 
             if (listener.once) removeListener(listener);
-            try { listener.callback?.(match); } catch (e) { console.error(e); }
+            try { listener.callback?.(match); } catch {}
             listener.resolve(match);
         }
     }
@@ -726,10 +791,17 @@ observer.observe(window.top.document.documentElement, {
             </label>
         `;
 
+        const normalizeColorValue = value => {
+            const color = String(value || '').trim();
+            if (/^#[\da-f]{6}$/i.test(color)) return color;
+            const short = color.match(/^#([\da-f])([\da-f])([\da-f])$/i);
+            return short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : '#000000';
+        };
+
         const colorInput = (id, label, placeholder, value) => `
             <div class="input-group mb-2">
                 <label class="input-group-text" for="${id}">${label}</label>
-                <input type="text" class="form-control" placeholder="${placeholder}" value="${value}" id="${id}" data-jscolor="{previewPosition:'right'}">
+                <input type="text" class="form-control" placeholder="${placeholder}" value="${normalizeColorValue(value)}" id="${id}" data-jscolor="{previewPosition:'right'}">
             </div>
         `;
 
@@ -750,11 +822,11 @@ observer.observe(window.top.document.documentElement, {
             </div>
             <div class="custom-theme-section dropdown mt-2">
                 <button type="button" class="btn btn-primary btn-sm w-100 dropdown-toggle" data-bs-toggle="dropdown" data-bs-auto-close="false" aria-expanded="false">
-                    <i class="fas fa-paint-brush"></i> Edit colors
+                    <i class="fas fa-paint-brush"></i> Edit Colors
                 </button>
                 <div class="dropdown-menu w-100 p-3">
                     <div class="input-group mb-2">
-                        <label class="input-group-text" for="selectBase">Based on</label>
+                        <label class="input-group-text" for="selectBase">Base Theme</label>
                         <select class="form-select" id="selectBase">
                             <option value="light">Light</option>
                             <option value="dark" ${(customBase == "dark") ? "selected" : ""}>Dark</option>
@@ -780,31 +852,33 @@ observer.observe(window.top.document.documentElement, {
         `;
 
         const fontSection = `
-            <input type="text" class="form-control" placeholder="Default (search fonts…)" value="${customFont.replace(/"/g, '&quot;').replace(/</g, '&lt;')}" aria-label="Custom Font" id="customfont" autocomplete="off">
-            <div id="customFontMenu" class="dropdown-menu p-1 w-100 border" style="display:none;position:static;max-height:240px;overflow-y:auto;margin-top:.25rem"></div>
-            <div class="form-text mt-1 mb-2">Search or type any font. <a href="javascript:void(0)" id="customFontReset">Reset to default</a></div>
-            ${toggle("customfontcode", "Monospace text", "Also use this font for UUIDs and code", customFontCode, "")}
+            <div class="nmce-font-picker">
+                <input type="text" class="form-control" placeholder="Default (search fonts…)" value="${customFont.replace(/"/g, '&quot;').replace(/</g, '&lt;')}" aria-label="Custom Font" aria-controls="customFontMenu" aria-expanded="false" role="combobox" id="customfont" autocomplete="off">
+                <div id="customFontMenu" class="dropdown-menu p-1 w-100 border" role="listbox"></div>
+            </div>
+            <div class="form-text mt-1 mb-2">Search for a font or enter a font family. <a href="javascript:void(0)" id="customFontReset">Reset to default</a></div>
+            ${toggle("customfontcode", "Monospace Text", "Use the selected font for UUIDs and code", customFontCode, "")}
             <label class="d-flex justify-content-between mt-2" for="customfontsize">
-                Font size
+                Font Size
                 <span id="customfontsizeval" class="text-muted">${parseInt(customFontSize, 10) || 100}%</span>
             </label>
             <input type="range" class="form-range" id="customfontsize" min="80" max="150" step="5" value="${parseInt(customFontSize, 10) || 100}">
         `;
 
         const viewerSection = [
-            toggle("hideLayers", "Layers button", "Show or hide the outer skin layer", !hideLayers),
-            toggle("hideElytra", "Elytra button", "Switch between cape and elytra", !hideElytra),
-            toggle("hideSkinStealer", "Steal button", "Open the skin or cape in the tester", !hideSkinStealer)
+            toggle("hideLayers", "Layers Button", "Show or hide the outer skin layer", !hideLayers),
+            toggle("hideElytra", "Elytra Button", "Switch between cape and elytra", !hideElytra),
+            toggle("hideSkinStealer", "Steal Button", "Open the skin or cape in the tester", !hideSkinStealer)
         ].join("");
 
         const profileSection = [
-            toggle("hideCreatedAt", "Creation date", "", !hideCreatedAt),
-            toggle("createdAtNotFound", "Missing creation date", "Show \"Not Found\" instead of hiding the row", createdAtNotFound, ""),
+            toggle("hideCreatedAt", "Creation Date", "", !hideCreatedAt),
+            toggle("createdAtNotFound", "Missing Creation Date", "Show \"Not Found\" instead of hiding the row", createdAtNotFound, ""),
             toggle("hideBadges2", "Badges", "NameMC Extras badges", !hideBadges2),
             toggle("hideFollowing", "Follows", "", !hideFollowing),
-            toggle("hideServers", "Favorite servers", "", !hideServers),
-            toggle("hideHeadCmd2", "Head command", "Command to get the player's head", !hideHeadCmd2),
-            toggle("hideLocatorBar", "Locator bar color", "", !hideLocatorBar)
+            toggle("hideServers", "Favorite Servers", "", !hideServers),
+            toggle("hideHeadCmd2", "Head Command", "Command to get the player's head", !hideHeadCmd2),
+            toggle("hideLocatorBar", "Locator Bar Color", "", !hideLocatorBar)
         ].join("");
 
         const capesSection = [
@@ -814,9 +888,9 @@ observer.observe(window.top.document.documentElement, {
         ].join("");
 
         const siteSection = [
-            toggle("pinned", "Pinned users", "Pin profiles and list them on their own page", pinned),
-            toggle("hideSkinTester", "Skin & cape tester", "", !hideSkinTester),
-            toggle("disableAdBlock", "NameMC ads", "Refresh the page to apply", disableAdBlock, "")
+            toggle("pinned", "Pinned Users", "Pin profiles and list them on their own page", pinned),
+            toggle("hideSkinTester", "Skin & Cape Tester", "", !hideSkinTester),
+            toggle("disableAdBlock", "NameMC Ads", "Refresh the page to apply", disableAdBlock, "")
         ].join("");
 
         const linksSection = `
@@ -885,9 +959,19 @@ observer.observe(window.top.document.documentElement, {
 
             waitForSelector("[href*=namemc]", () => {
                 // inject modal html
-                root.insertAdjacentHTML('beforeend', modalHTML);
+                (document.body || root).insertAdjacentHTML('beforeend', modalHTML);
                 const settingsModalEl = document.querySelector("#settingsModal");
-
+                const colorPickerScript = document.createElement('script');
+                colorPickerScript.src = chrome.runtime.getURL('js/jscolor.min.js');
+                colorPickerScript.async = false;
+                colorPickerScript.onload = function () {
+                    this.remove();
+                    const initializer = document.createElement('script');
+                    initializer.src = chrome.runtime.getURL('js/jscolor-init.js');
+                    initializer.onload = function () { this.remove(); };
+                    (document.head || root).append(initializer);
+                };
+                (document.head || root).append(colorPickerScript);
                 const releaseStaleModalLock = () => {
                     // Never unlock the page underneath another legitimately open modal.
                     if (document.querySelector(".modal.show")) return;
@@ -920,6 +1004,10 @@ observer.observe(window.top.document.documentElement, {
                 var customtextcolor = document.querySelector("#customtextcolor");
                 var customlinkcolor = document.querySelector("#customlinkcolor");
                 var custombtncolor = document.querySelector("#custombtncolor");
+                const syncColorPreviews = () => {
+                    [custombgcolor, customtextcolor, customlinkcolor, custombtncolor]
+                        .forEach(input => input.dispatchEvent(new Event('input', { bubbles: true })));
+                };
                 var selectBase = document.querySelector("#selectBase");
                 var resetcustom = document.querySelector("#resetcustom");
                 var exportcustom = document.querySelector("#exportcustom");
@@ -941,10 +1029,25 @@ observer.observe(window.top.document.documentElement, {
                     const colorMenuButton = settingsModalEl.querySelector('.custom-theme-section > button');
                     const colorMenu = settingsModalEl.querySelector('.custom-theme-section > .dropdown-menu');
                     if (colorMenuButton && colorMenu) {
-                        colorMenuButton.onclick = () => {
+                        const closeColorMenu = () => {
+                            colorMenu.classList.remove('show');
+                            colorMenuButton.setAttribute('aria-expanded', 'false');
+                        };
+                        colorMenuButton.onclick = event => {
+                            event.stopPropagation();
                             const open = colorMenu.classList.toggle('show');
                             colorMenuButton.setAttribute('aria-expanded', String(open));
                         };
+                        colorMenu.addEventListener('click', event => event.stopPropagation());
+                        document.addEventListener('click', event => {
+                            if (!event.target.closest?.('.custom-theme-section, .jscolor-picker-wrap')) closeColorMenu();
+                        });
+                        document.addEventListener('keydown', event => {
+                            if (event.key === 'Escape' && colorMenu.classList.contains('show')) {
+                                closeColorMenu();
+                                colorMenuButton.focus();
+                            }
+                        });
                     }
                 }
 
@@ -1010,9 +1113,13 @@ observer.observe(window.top.document.documentElement, {
 
                     const openFontMenu = () => {
                         renderFontMenu(customfont.value);
-                        customFontMenu.style.display = "block";
+                        customFontMenu.classList.add("show");
+                        customfont.setAttribute("aria-expanded", "true");
                     };
-                    const closeFontMenu = () => { customFontMenu.style.display = "none"; };
+                    const closeFontMenu = () => {
+                        customFontMenu.classList.remove("show");
+                        customfont.setAttribute("aria-expanded", "false");
+                    };
                     const chooseFont = (val) => {
                         customfont.value = val;
                         superStorage.customFont = val;                // persist (used on next load)
@@ -1023,7 +1130,7 @@ observer.observe(window.top.document.documentElement, {
                     };
 
                     customfont.addEventListener("focus", openFontMenu);
-                    customfont.addEventListener("input", () => { customFontMenu.style.display = "block"; renderFontMenu(customfont.value); });
+                    customfont.addEventListener("input", openFontMenu);
                     customfont.addEventListener("keydown", (e) => {
                         if (e.key === "Enter") { e.preventDefault(); chooseFont(customfont.value.trim()); }
                         else if (e.key === "Escape") closeFontMenu();
@@ -1172,19 +1279,6 @@ observer.observe(window.top.document.documentElement, {
                 resetcustom.onclick = () => {
                     if (confirm("Are you sure you want to reset your custom theme?")) {
                         if (customBase == "dark") {
-                            var iframeEl = document.createElement("iframe");
-                            iframeEl.width = 0;
-                            iframeEl.height = 0;
-                            iframeEl.style.display = 'none';
-                            iframeEl.srcdoc = `<script>
-                                window.top.document.querySelector("#custombgcolor").jscolor.fromString("#12161A");
-                                window.top.document.querySelector("#customtextcolor").jscolor.fromString("#dee2e6");
-                                window.top.document.querySelector("#customlinkcolor").jscolor.fromString("#7ba7ce");
-                                window.top.document.querySelector("#custombtncolor").jscolor.fromString("#236DAD");
-                            </script>`;
-                            root.append(iframeEl);
-                            setTimeout(() => iframeEl.remove(), 1000);
-
                             superStorage.customBg = "#12161A";
                             superStorage.customText = "#dee2e6";
                             superStorage.customLink = "#7ba7ce";
@@ -1198,19 +1292,6 @@ observer.observe(window.top.document.documentElement, {
                             customlinkcolor.value = "#7ba7ce";
                             custombtncolor.value = "#236DAD";
                         } else {
-                            var iframeEl = document.createElement("iframe");
-                            iframeEl.width = 0;
-                            iframeEl.height = 0;
-                            iframeEl.style.display = 'none';
-                            iframeEl.srcdoc = `<script>
-                                window.top.document.querySelector("#custombgcolor").jscolor.fromString("#EEF0F2");
-                                window.top.document.querySelector("#customtextcolor").jscolor.fromString("#212529");
-                                window.top.document.querySelector("#customlinkcolor").jscolor.fromString("#236DAD");
-                                window.top.document.querySelector("#custombtncolor").jscolor.fromString("#236DAD");
-                            </script>`;
-                            root.append(iframeEl);
-                            setTimeout(() => iframeEl.remove(), 1000);
-
                             superStorage.customBg = "#EEF0F2";
                             superStorage.customText = "#212529";
                             superStorage.customLink = "#236DAD";
@@ -1225,6 +1306,7 @@ observer.observe(window.top.document.documentElement, {
                             custombtncolor.value = "#236DAD";
                         }
 
+                        syncColorPreviews();
                         if (customThemeOn) setCustomTheme();
                     }
                     customTheme.click();
@@ -1232,12 +1314,12 @@ observer.observe(window.top.document.documentElement, {
 
                 exportcustom.onclick = () => {
                     var code = `${customBg};${customText};${customLink};${customBtn};${customBase == "dark" ? 1 : 0}`;
-                    prompt("You can copy this custom theme code below: ", code);
+                    prompt("Copy your custom theme code:", code);
                     customTheme.click();
                 }
 
                 importcustom.onclick = () => {
-                    var code = prompt("You can paste this custom theme code below: ");
+                    var code = prompt("Paste a custom theme code:");
 
                     if (code) {
                         code = code.split(";");
@@ -1257,18 +1339,7 @@ observer.observe(window.top.document.documentElement, {
                                 if (!hexRegex.test(code[3])) code[3] = "#1f6098";
                             }
 
-                            var iframeEl = document.createElement("iframe");
-                            iframeEl.width = 0;
-                            iframeEl.height = 0;
-                            iframeEl.style.display = 'none';
-                            iframeEl.srcdoc = `<script>
-                            window.top.document.querySelector("#custombgcolor").jscolor.fromString("${code[0].replace(/"/g, '')}");
-                            window.top.document.querySelector("#customtextcolor").jscolor.fromString("${code[1].replace(/"/g, '')}");
-                            window.top.document.querySelector("#customlinkcolor").jscolor.fromString("${code[2].replace(/"/g, '')}");
-                            window.top.document.querySelector("#custombtncolor").jscolor.fromString("${code[3].replace(/"/g, '')}");
-                        </script>`;
-                            root.append(iframeEl);
-                            setTimeout(() => iframeEl.remove(), 1000);
+                            code = code.map((value, index) => index < 4 ? normalizeColorValue(value) : value);
 
                             superStorage.customBg = code[0];
                             superStorage.customText = code[1];
@@ -1282,6 +1353,7 @@ observer.observe(window.top.document.documentElement, {
                             customtextcolor.value = code[1];
                             customlinkcolor.value = code[2];
                             custombtncolor.value = code[3];
+                            syncColorPreviews();
 
                             if (code[4] && code[4].length > 0) {
                                 if (code[4] == "1") {
@@ -1297,29 +1369,11 @@ observer.observe(window.top.document.documentElement, {
 
                             if (customThemeOn) setCustomTheme();
                         } else {
-                            alert("You entered a invalid custom theme code!")
+                            alert("That custom theme code is invalid.")
                         }
                     }
                     customTheme.click();
                 }
-
-                waitForSelector("[data-jscolor]", () => {
-                    setTimeout(() => {
-                        var iframeEl = document.createElement("iframe");
-                        iframeEl.width = 0;
-                        iframeEl.height = 0;
-                        iframeEl.style.display = 'none';
-                        iframeEl.srcdoc = `<script>
-                            try {
-                                window.top.jscolor.presets.default.format = 'hex';
-                                window.top.jscolor.presets.default.alpha = false;
-                                window.top.jscolor.init();
-                            } catch {}
-                        </script>`;
-                        root.append(iframeEl);
-                        setTimeout(() => iframeEl.remove(), 1000);
-                    }, 1000);
-                });
 
                 // PROFILE SETTINGS
                 [...document.querySelectorAll("#settingsModal [data-setting]")].forEach(createSettingsToggle);
@@ -1463,6 +1517,15 @@ observer.observe(window.top.document.documentElement, {
         })
     }
 
+    const reconcileAccountActions = (menu) => {
+        const savedSkins = menu.querySelector('a[href="/saved-skins"]');
+        if (!savedSkins) return;
+        ['generate-image', 'generate-skinart'].forEach(id => {
+            const item = menu.querySelector(`#${CSS.escape(id)}`);
+            if (item) menu.insertBefore(item, savedSkins);
+        });
+    };
+
     const customMenuItem = (id, name, href, location, classes, newTab = false) => {
         waitForSelector('[href="/my-account"]', (myAccountBtn) => {
             var dropDownMenu = myAccountBtn.parentElement;
@@ -1497,6 +1560,7 @@ observer.observe(window.top.document.documentElement, {
             const savedSkins = dropDownMenu.querySelector('a[href="/saved-skins"]');
             if (savedSkins) dropDownMenu.insertBefore(menuItem, savedSkins);
             else dropDownMenu.insertBefore(menuItem, dropDownMenu.childNodes[location] || null);
+            reconcileAccountActions(dropDownMenu);
         })
     }
 
@@ -1513,13 +1577,6 @@ observer.observe(window.top.document.documentElement, {
             else customMenuItem(...menu);
         });
     };
-
-    var inject3 = document.createElement('script');
-    inject3.src = chrome.runtime.getURL('js/jscolor.min.js');
-    inject3.onload = function () {
-        this.remove();
-    };
-    (document.head || root).appendChild(inject3);
 
     // INJECT SETTINGS BUTTON
     createSettingsButton();
@@ -1723,7 +1780,7 @@ observer.observe(window.top.document.documentElement, {
                     await fetchAllProfiles(restoreProfilePromise);
                     location.reload();
                 } catch (error) {
-                    console.error(error);
+                    // A stale profile switch entry is safe to skip.
                     setMarkAllReadBusy(false);
                     root.style.cursor = '';
                 }
@@ -1742,7 +1799,7 @@ observer.observe(window.top.document.documentElement, {
                 try {
                     curr = await fetch(currURL, { credentials: 'same-origin', cache: 'no-store' });
                 } catch (error) {
-                    console.error(error);
+                    // Network failures leave notifications unread for a later retry.
                     setMarkAllReadBusy(false);
                     return;
                 }
@@ -1769,7 +1826,6 @@ observer.observe(window.top.document.documentElement, {
                 }
 
                 if (!curr.ok) {
-                    console.error(`Mark All Read failed (${curr.status})`);
                     setMarkAllReadBusy(false);
                     return;
                 }

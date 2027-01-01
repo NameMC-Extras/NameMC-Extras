@@ -53,7 +53,6 @@
         },
         setItem(key, value) {
             if (reservedKeys.has(key)) {
-                console.warn(`[SuperStorage] Cannot set reserved key: "${key}"`);
                 return;
             }
 
@@ -91,7 +90,7 @@
         set(target, prop, value) {
             if (prop in target) target[prop] = value;
             else if (!reservedKeys.has(prop)) target.setItem(prop, value);
-            else console.warn(`[SuperStorage] Cannot overwrite reserved key: "${prop}"`);
+            else return true;
             return true;
         },
         deleteProperty(target, prop) {

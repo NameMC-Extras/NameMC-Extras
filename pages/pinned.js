@@ -4,8 +4,7 @@
     }[c]));
 
     const pinnedPageContent = `
-<h1 class="text-center">Pinned Users</h1>
-<hr class="mt-0">
+<h1 class="nmce-section-title">Pinned Users</h1>
 <div id="pinned-users-container">
     <div class="text-center">
         <div class="spinner-border" role="status">
@@ -862,7 +861,7 @@
   <div class="tier-label" style="background:#C1FD86;">D</div>
   <div class="tier-items" ondrop="drop(event)" ondragover="allowDrop(event)"></div>
 </div>
-<hr>
+<hr class="nmce-separator">
 <h3>Profiles <a href="javascript:loadTierList()" id="syncButton" class="color-inherit"><i class="fas fa-sync"></i></a></h3>
 <div class="tier-items" ondrop="drop(event)" ondragover="allowDrop(event)" id="profilesContainer">
 </div>`;

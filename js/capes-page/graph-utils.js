@@ -40,10 +40,7 @@ function formatAxisNumber(number) {
 function checkDeprecationHeader(response) {
   try {
     if (response && response.headers && response.headers.get('x-deprecated') === 'true') {
-      console.warn(
-        'FyzCapesAPI endpoint is deprecated:',
-        response.headers.get('x-deprecated-info')
-      );
+      return;
     }
   } catch (e) {
     // Some CORS proxies hide headers; ignore silently
@@ -1882,8 +1879,7 @@ class CapeUsageGraph {
         end: Math.max(this.lastFetchedViewport.end || 0, fetchEnd)
       };
       
-    } catch (error) {
-      console.error('Error fetching additional data:', error);
+    } catch {
       
       // Record this as a failed request to avoid retrying too often
       if (window.capeDataCache) {
@@ -2419,7 +2415,7 @@ function ensurePredictionToggleListener() {
       try {
         g.setPrediction(willEnable);
       } catch (err) {
-        console.error('Prediction toggle failed:', err);
+        // Keep the previous prediction state when calculation fails.
       }
     }
   });
@@ -2723,8 +2719,7 @@ async function getCapeUsageData(capeId, timeframe = 'week') {
       }
       
       return validData;
-    } catch (error) {
-      console.error('Error retrieving cape data:', error);
+    } catch {
       
       // Record this as a failed request
       if (window.capeDataCache) {

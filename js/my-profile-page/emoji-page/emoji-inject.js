@@ -244,7 +244,7 @@ waitForSelector('main nav[aria-label="Emoji"], main .nav.mt-3', async (navEl) =>
             : `${total.toLocaleString()} results`;
         emojisForm.append(...visibleResults.map(createEmojiButton));
     } catch (error) {
-        console.error('NameMC Extras could not load the emoji catalog:', error);
+        // Keep the native emoji UI when the optional catalog is unavailable.
         summary.textContent = 'Emoji search could not be loaded. Please try again.';
         summary.setAttribute('role', 'alert');
     }

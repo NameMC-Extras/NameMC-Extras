@@ -7,6 +7,7 @@ class AnnouncementManager {
     }
 
     initialize() {
+        if (globalThis.nmceSkipPage) return;
         if (!document.contentType.startsWith('text/html')) return;
         if (window.location.hostname === 'store.namemc.com') return;
 
@@ -19,7 +20,7 @@ class AnnouncementManager {
                     this.createAnnouncementBanner();
                 }
             } catch (error) {
-                console.error('[Announcements] Failed to load announcements:', error);
+                // Announcements are optional; leave the page unchanged when unavailable.
             }
             return true;
         };

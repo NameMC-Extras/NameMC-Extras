@@ -105,8 +105,7 @@ window.addEventListener("superstorage-ready", async () => {
       const bedrockRange = document.createRange();
       const bedrockFrag = bedrockRange.createContextualFragment(`
       <div>
-        <h1 class="text-center pt-4">Bedrock Capes</h1>
-        <hr class="mt-0">
+        <h1 class="nmce-section-title">Bedrock Capes</h1>
         <div class="mb-2">
           <div class="row gx-2 justify-content-center nmce-gallery-grid">
             ${bedrockHTML}
@@ -133,8 +132,7 @@ window.addEventListener("superstorage-ready", async () => {
 
       return `
       <div>
-        <h1 class="text-center pt-4">${escapeHTML(cat.name)} Capes</h1>
-        <hr class="mt-0">
+        <h1 class="nmce-section-title">${escapeHTML(cat.name)} Capes</h1>
         <div class="mb-2">
           <div class="row gx-2 justify-content-center nmce-gallery-grid">
             ${capes}

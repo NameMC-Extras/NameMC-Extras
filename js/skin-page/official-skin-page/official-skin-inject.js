@@ -229,7 +229,7 @@ window.addEventListener("superstorage-ready", async () => {
             <img class="skin-2d" src="https://s.namemc.com/2d/skin/face.png?id=a89342a07fe40015&scale=4" width="32" height="32">
         </button>
       </form>
-      <hr class="my-0">
+      <hr class="nmce-separator my-0">
       <form class="d-flex flex-wrap justify-content-center p-1" method="POST" action="/transform-skin" data-nmce-holiday-tools="winter">
           <input type="hidden" name="skin" value="${skinId}">
           <!--<button class="btn btn-outline-secondary m-1 p-1" style="height: auto" type="submit" name="transformation" value="hat-santa-2" title="Santa Hat">
@@ -251,7 +251,7 @@ window.addEventListener("superstorage-ready", async () => {
               <canvas class="skin-2d d-block" data-id="${skinId}" data-head="cdba23ad864c8992" width="32" height="32"></canvas>
           </button>
       </form>
-      <hr class="my-0">
+      <hr class="nmce-separator my-0">
     `);
     });
 

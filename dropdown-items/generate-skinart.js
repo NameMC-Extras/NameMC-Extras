@@ -6,7 +6,7 @@ var modalHTML = modalRange.createContextualFragment(`
         <div class="modal-dialog modal-dialog-centered justify-content-center" role="document">
             <div class="modal-content" style="width:fit-content">
                 <div class="modal-header">
-                    <h5 class="modal-title">Generate Skin Art</h5>
+                    <h5 class="modal-title" id="skinArtModalTitle">Generate Skin Art</h5>
                     <button type="button" class="btn" id="modalClose2" data-bs-dismiss="modal" aria-label="Close">
                         <span aria-hidden="true">&times;</span>
                     </button>
@@ -23,7 +23,7 @@ var modalHTML = modalRange.createContextualFragment(`
                             <input class="form-control" id="baseskin" type="file" accept="image/*" />
                         </div>
                     </div>
-                    <hr class="mt-0">
+                    <hr class="nmce-separator mt-0">
                     <div class="text-center">
                         <button class="btn btn-primary px-4" id="gen">Generate!</button>
                     </div>

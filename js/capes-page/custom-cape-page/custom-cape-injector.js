@@ -1,3 +1,6 @@
+if (globalThis.nmceSkipPage) {
+  // Skip the temporary Cloudflare challenge document.
+} else {
 document.documentElement.classList.add('nmce-custom-page');
 // Helper: inject a page-context script.
 // `ordered` scripts download in parallel but execute in insertion order
@@ -17,5 +20,7 @@ function injectScript(src, ordered = false) {
 injectScript("js/skinview3d.bundle.js");
 
 // graph-utils must execute before the inject script that uses its globals.
+injectScript("js/fetch-bridge-client.js", true);
 injectScript("js/capes-page/graph-utils.js", true);
 injectScript("js/capes-page/custom-cape-page/custom-cape-inject.js", true);
+}

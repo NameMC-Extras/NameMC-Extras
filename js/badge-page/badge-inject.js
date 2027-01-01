@@ -109,7 +109,6 @@ async function loadPage(mainDiv) {
 
       return titleEl.outerHTML;
     })()}
-    <hr class="mt-0">
     <article class="nmce-cape-layout">
       <div class="nmce-cape-primary">
         <section class="classic-card nmce-viewer-card mb-3">

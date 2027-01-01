@@ -1,4 +1,5 @@
 (async () => {
+  if (globalThis.nmceSkipPage) return;
   await superStorage._ready;
 
   const endPoints = {
@@ -38,7 +39,6 @@
   }
 
   async function fetchSupabase(endPoints) {
-    const keys = dataKeys;
     const urls = [
       ...Object.values(endPoints).map(ep => `https://data.faav.top/${ep}.json`),
       "https://bedrockviewer.com/api/v1/capes",
@@ -47,13 +47,12 @@
 
     // Fetch everything individually so one failure won't block others
     const results = await Promise.all(
-      urls.map(async (url, i) => {
+      urls.map(async (url) => {
         try {
           const res = await fetch(url);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           return await res.json();
-        } catch (err) {
-          console.warn(`Failed to fetch ${keys[i]} from ${url}:`, err);
+        } catch {
           return null; // null signals failure
         }
       })
@@ -63,8 +62,6 @@
   }
 
   async function storeResults(results) {
-    if (!results?.some(result => result !== null)) return;
-
     const keys = dataKeys;
     let oldData;
     try {
@@ -77,9 +74,7 @@
     keys.forEach((key, i) => {
       if (results[i] !== null) {
         oldData[key] = results[i]; // update only successful fetch
-      } else {
-        console.warn(`Keeping old data for ${key}`);
-      }
+      } else if (!Object.hasOwn(oldData, key)) oldData[key] = [];
     });
 
     superStorage.setItem("supabase_data", JSON.stringify(oldData));
@@ -102,7 +97,5 @@
     } else {
       await refreshData();
     }
-  } catch (error) {
-    console.warn("Failed to refresh NameMC Extras data:", error);
-  }
+  } catch {}
 })();

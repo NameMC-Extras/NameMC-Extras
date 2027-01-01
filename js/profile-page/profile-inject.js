@@ -57,6 +57,13 @@ const __wfs_removeListener = (listener) => {
     __wfs_observer = null;
   }
 };
+const __wfs_invoke = (callback, match) => {
+  if (typeof callback !== 'function') return;
+  try {
+    const result = callback(match);
+    if (result && typeof result.then === 'function') result.catch(() => undefined);
+  } catch { }
+};
 // Re-scan the full selector from each listener's root on any DOM change. Checking
 // only the added node (matches/querySelector) misses selectors with ancestor,
 // :has() or :nth-child context — the target gets inserted inside a chunk where
@@ -69,7 +76,7 @@ const __wfs_handleMutations = () => {
     const match = listener.root.querySelector(listener.selector);
     if (!match) continue;
     if (listener.once) __wfs_removeListener(listener);
-    try { listener.callback?.(match); } catch (e) { console.error(e); }
+    __wfs_invoke(listener.callback, match);
     listener.resolve(match);
   }
 };
@@ -82,7 +89,7 @@ const waitForSelector = (
     const searchRoot = root.documentElement || root;
     const existing = searchRoot.querySelector(selector);
     if (existing) {
-      callback?.(existing);
+      __wfs_invoke(callback, existing);
       return resolve(existing);
     }
 
@@ -164,9 +171,6 @@ const waitForSupabase = (callback) =>
     callback(parseSupabase()));
 
 const waitForTooltip = (callback) => {
-  // Astro removed Bootstrap. Titles still provide native tooltips, and queuing
-  // an impossible Bootstrap wait would keep the shared poller alive forever.
-  if (document.documentElement.hasAttribute('data-theme')) return;
   waitFor(() => window.bootstrap?.Tooltip, callback);
 };
 
@@ -228,6 +232,9 @@ window.addEventListener("superstorage-ready", async () => {
     }, 100);
   };
   const capeOrderStorageKey = "profileCapeOrder";
+  const capeOrderModeStorageKey = "profileCapeOrderModes";
+  const capeReleaseDateStorageKey = "profileCapeReleaseDates";
+  const capeDefaultOrders = new WeakMap();
   let capeOrderObserver = null;
   let capeOrderFrame = null;
   let draggedCape = null;
@@ -256,19 +263,129 @@ window.addEventListener("superstorage-ready", async () => {
     }
   };
 
-  const saveCapeOrder = section => {
+  const updateCapeSortLabel = (section, label) => {
+    const summary = section.querySelector('[data-nmce-cape-sort-summary]');
+    if (!summary) return;
+    summary.title = `Sort capes · ${label}`;
+    summary.setAttribute('aria-label', summary.title);
+    section.querySelectorAll('[data-nmce-cape-sort-label]').forEach(choice => {
+      if (choice.dataset.nmceCapeSortLabel === label) choice.setAttribute('aria-current', 'true');
+      else choice.removeAttribute('aria-current');
+    });
+  };
+
+  const readCapeOrderModes = () => {
+    try {
+      const value = JSON.parse(superStorage.getItem(capeOrderModeStorageKey) || '{}');
+      return value && !Array.isArray(value) && typeof value === 'object' ? value : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const saveCapeOrder = (section, label = 'Custom order') => {
     const orders = readCapeOrders();
-    orders[capeCollectionKey(section)] = getCapeItems(getCapeCollection(section)).map(capeItemKey);
+    const key = capeCollectionKey(section);
+    orders[key] = getCapeItems(getCapeCollection(section)).map(capeItemKey);
     superStorage.setItem(capeOrderStorageKey, JSON.stringify(orders));
+    const modes = readCapeOrderModes();
+    modes[key] = label;
+    superStorage.setItem(capeOrderModeStorageKey, JSON.stringify(modes));
+    updateCapeSortLabel(section, label);
+  };
+
+  const clearSavedCapeOrder = section => {
+    const orders = readCapeOrders();
+    const key = capeCollectionKey(section);
+    delete orders[key];
+    superStorage.setItem(capeOrderStorageKey, JSON.stringify(orders));
+    const modes = readCapeOrderModes();
+    delete modes[key];
+    superStorage.setItem(capeOrderModeStorageKey, JSON.stringify(modes));
+  };
+
+  const applyCapeOrder = (collection, keys) => {
+    const positions = new Map(keys.map((key, index) => [key, index]));
+    getCapeItems(collection)
+      .map((item, index) => ({ item, index }))
+      .sort((a, b) => (positions.get(capeItemKey(a.item)) ?? Number.MAX_SAFE_INTEGER)
+        - (positions.get(capeItemKey(b.item)) ?? Number.MAX_SAFE_INTEGER) || a.index - b.index)
+      .forEach(({ item }) => collection.append(item));
+  };
+
+  const officialCapeHash = item => item.getAttribute('href')?.match(/^\/cape\/([a-f\d]{16})(?:[/?#]|$)/i)?.[1]?.toLowerCase();
+
+  const readCapeReleaseDates = () => {
+    try {
+      const value = JSON.parse(superStorage.getItem(capeReleaseDateStorageKey) || '{}');
+      return value && !Array.isArray(value) && typeof value === 'object' ? value : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const fetchCapeReleaseDate = async hash => {
+    const response = await fetch(`https://cors.faav.top/fyz/v2/${hash}/usage?start=0&end=${Date.now()}`);
+    if (!response.ok) throw new Error(`Cape history request failed: ${response.status}`);
+    const data = await response.json();
+    const timestamp = Number(data?.t?.[0]);
+    return Number.isFinite(timestamp) ? timestamp : null;
+  };
+
+  const sortCapesByReleaseDate = async (section, button, direction) => {
+    const collection = getCapeCollection(section);
+    if (!collection || !button) return;
+    const items = getCapeItems(collection);
+    const datedItems = items.map((item, index) => ({ item, index, hash: officialCapeHash(item) }));
+    if (!datedItems.some(entry => entry.hash)) return;
+    setCapeReorderMode(section, false);
+
+    const icon = button.querySelector('i');
+    button.disabled = true;
+    icon?.classList.add('fa-spin');
+    try {
+      const cached = readCapeReleaseDates();
+      const missing = [...new Set(datedItems.map(entry => entry.hash).filter(hash => hash && !(hash in cached)))];
+      for (let index = 0; index < missing.length; index += 4) {
+        const hashes = missing.slice(index, index + 4);
+        const results = await Promise.allSettled(hashes.map(hash => fetchCapeReleaseDate(hash)));
+        results.forEach((result, resultIndex) => {
+          if (result.status === 'fulfilled' && result.value !== null) cached[hashes[resultIndex]] = result.value;
+        });
+      }
+      superStorage.setItem(capeReleaseDateStorageKey, JSON.stringify(cached));
+
+      datedItems
+        .sort((a, b) => {
+          const aDate = cached[a.hash];
+          const bDate = cached[b.hash];
+          if (!aDate && !bDate) return a.index - b.index;
+          if (!aDate) return 1;
+          if (!bDate) return -1;
+          return direction * (aDate - bDate) || a.index - b.index;
+        })
+        .forEach(({ item }) => collection.append(item));
+      saveCapeOrder(section, direction < 0 ? 'Newest release first' : 'Oldest release first');
+    } catch {
+      // Keep the current order if release history is temporarily unavailable.
+    } finally {
+      if (button.isConnected) button.disabled = false;
+      icon?.classList.remove('fa-spin');
+    }
   };
 
   const setCapeReorderMode = (section, enabled) => {
     section.classList.toggle('nmce-cape-reorder-active', enabled);
-    section.querySelector('[data-nmce-cape-order-toggle]')?.setAttribute('aria-pressed', String(enabled));
+    const toggle = section.querySelector('[data-nmce-cape-order-toggle]');
+    const label = enabled ? 'Finish reordering capes' : 'Reorder manually (then drag capes)';
+    toggle?.setAttribute('aria-pressed', String(enabled));
+    toggle?.setAttribute('aria-label', label);
+    if (toggle) toggle.title = label;
     getCapeItems(getCapeCollection(section)).forEach(item => {
       item.draggable = false;
       item.querySelectorAll('[draggable]').forEach(child => child.draggable = false);
-      item.tabIndex = 0;
+      if (enabled) item.tabIndex = 0;
+      else item.removeAttribute('tabindex');
     });
   };
 
@@ -277,13 +394,10 @@ window.addEventListener("superstorage-ready", async () => {
     const items = getCapeItems(collection);
     if (!collection || items.length < 2) return;
 
+    if (!capeDefaultOrders.has(section)) capeDefaultOrders.set(section, items.map(capeItemKey));
+
     const saved = readCapeOrders()[capeCollectionKey(section)] || [];
-    const positions = new Map(saved.map((key, index) => [key, index]));
-    const ordered = items.map((item, index) => ({ item, index }))
-      .sort((a, b) => (positions.get(capeItemKey(a.item)) ?? Number.MAX_SAFE_INTEGER)
-        - (positions.get(capeItemKey(b.item)) ?? Number.MAX_SAFE_INTEGER) || a.index - b.index)
-      .map(entry => entry.item);
-    if (items.some((item, index) => item !== ordered[index])) ordered.forEach(item => collection.append(item));
+    if (saved.length) applyCapeOrder(collection, saved);
 
     const heading = section.querySelector(':scope > h2, :scope > .card-header');
     if (!heading || heading.querySelector('[data-nmce-cape-order-toggle]')) return;
@@ -295,14 +409,64 @@ window.addEventListener("superstorage-ready", async () => {
       heading.append(controls);
     }
 
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'nmce-cape-order-toggle';
+    const createOrderButton = (icon, title) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'nmce-cape-order-action';
+      button.title = title;
+      button.setAttribute('aria-label', title);
+      button.innerHTML = `<i class="fa-solid ${icon}" aria-hidden="true"></i>`;
+      return button;
+    };
+
+    const resetOrder = () => {
+      setCapeReorderMode(section, false);
+      applyCapeOrder(collection, capeDefaultOrders.get(section) || []);
+      clearSavedCapeOrder(section);
+      updateCapeSortLabel(section, 'NameMC default (rarity)');
+    };
+
+    if (items.some(officialCapeHash)) {
+      const sortMenu = document.createElement('details');
+      sortMenu.className = 'nmce-cape-sort-menu';
+      sortMenu.dataset.dropdown = 'end';
+      const sortSummary = document.createElement('summary');
+      sortSummary.className = 'nmce-cape-order-action';
+      sortSummary.dataset.nmceCapeSortSummary = '';
+      sortSummary.innerHTML = '<i class="fa-solid fa-arrow-down-wide-short" aria-hidden="true"></i>';
+      const choices = document.createElement('div');
+      choices.className = 'nmce-cape-sort-choices';
+
+      const addSortChoice = (icon, label, action) => {
+        const choice = document.createElement('button');
+        choice.type = 'button';
+        choice.dataset.nmceCapeSortLabel = label;
+        choice.innerHTML = `<i class="fa-solid ${icon}" aria-hidden="true"></i><span>${label}</span>`;
+        choice.addEventListener('click', async () => {
+          await action(choice);
+          sortMenu.open = false;
+        });
+        choices.append(choice);
+      };
+
+      addSortChoice('fa-ranking-star', 'NameMC default (rarity)', resetOrder);
+      addSortChoice('fa-arrow-down-1-9', 'Newest release first', button => sortCapesByReleaseDate(section, button, -1));
+      addSortChoice('fa-arrow-up-1-9', 'Oldest release first', button => sortCapesByReleaseDate(section, button, 1));
+      sortMenu.append(sortSummary, choices);
+      controls.prepend(sortMenu);
+      updateCapeSortLabel(section, readCapeOrderModes()[capeCollectionKey(section)]
+        || (saved.length ? 'Custom order' : 'NameMC default (rarity)'));
+    } else {
+      const reset = createOrderButton('fa-rotate-left', 'Reset to original order');
+      reset.dataset.nmceCapeOrderReset = '';
+      reset.addEventListener('click', resetOrder);
+      controls.prepend(reset);
+    }
+
+    const toggle = createOrderButton('fa-arrows-up-down-left-right', 'Reorder manually (then drag capes)');
+    toggle.classList.add('nmce-cape-order-toggle');
     toggle.dataset.nmceCapeOrderToggle = '';
-    toggle.title = 'Reorder capes';
-    toggle.setAttribute('aria-label', 'Reorder capes');
     toggle.setAttribute('aria-pressed', 'false');
-    toggle.innerHTML = '<i class="fa-solid fa-arrows-up-down-left-right" aria-hidden="true"></i>';
     toggle.addEventListener('click', () => setCapeReorderMode(section, !section.classList.contains('nmce-cape-reorder-active')));
     controls.prepend(toggle);
 
@@ -852,7 +1016,7 @@ window.addEventListener("superstorage-ready", async () => {
           cdate.append(warningCdEl);
 
           warningCdEl.title = "Creation dates are inaccurate for a lot of accounts due to a breaking change on Mojang's end. We are currently fetching dates from Ashcon's API. Please yell at Mojang (WEB-3367) in order for accurate creation dates to return.";
-          waitForTooltip(() => bootstrap.Tooltip.getOrCreateInstance(warningCdEl, {
+          waitForTooltip(() => window.bootstrap.Tooltip.getOrCreateInstance(warningCdEl, {
             placement: "top",
             boundary: "viewport"
           }));
@@ -869,11 +1033,16 @@ window.addEventListener("superstorage-ready", async () => {
     });
   }
 
-  waitForSelector('#uuid-select, [data-profile-part="identity"] #uuid, section.identity #uuid', async (uuid_select) => {
+  // Wait for the first option, not merely the select. Astro can insert the
+  // select before populating it, and this callback initializes most profile
+  // enhancements, so consuming the one-shot listener too early breaks them all.
+  waitForSelector('#uuid-select option, [data-profile-part="identity"] #uuid option, section.identity #uuid option', async (uuidOption) => {
     var username = getProfileUsername();
     if (!username) return;
 
-    var uuid = uuid_select.children[0].innerText;
+    const uuid_select = uuidOption.closest('select');
+    const uuid = (uuidOption.value || uuidOption.textContent || '').trim();
+    if (!uuid_select || !uuid) return;
     const uuidNoDash = uuid.replaceAll('-', '')
 
     let mccData;
@@ -1045,10 +1214,11 @@ window.addEventListener("superstorage-ready", async () => {
     else window.addEventListener('load', retireEditLinkObserver, { once: true });
 
     waitForTooltip(() => {
+      if (!window.bootstrap?.Popover) return;
       const popoverElements = [...document.querySelectorAll('[data-bs-content]')];
       popoverElements.forEach(element => element.addEventListener('click', () => {
         popoverElements.forEach(other => {
-          if (other !== element) bootstrap.Popover.getInstance(other)?.hide();
+          if (other !== element) window.bootstrap.Popover.getInstance(other)?.hide();
         });
       }));
     });
@@ -1092,7 +1262,7 @@ window.addEventListener("superstorage-ready", async () => {
             emojiImg.id = "emoji_override";
             emojiImg.title = emojiOverride.tooltip_text;
             waitForTooltip(() => {
-              bootstrap.Tooltip.getOrCreateInstance(emojiImg, {
+              window.bootstrap.Tooltip.getOrCreateInstance(emojiImg, {
                 placement: "top",
                 boundary: "viewport"
               });
@@ -1106,28 +1276,44 @@ window.addEventListener("superstorage-ready", async () => {
             const userBadges = supabase_data.badges.filter(b => userBadgeIds.includes(b.id));
             if (!userBadges.length) return;
 
-            // Astro's optional Information block already begins with its own
-            // separator. Add an Extras separator only when that whole block is
-            // absent, otherwise Profile renders two adjacent horizontal rules.
             const informationRow = [...profileBody.querySelectorAll('[data-fields] dl > div, :scope > dl > div')]
               .find(row => row.querySelector(':scope > dt')?.textContent.trim() === 'Information');
-            const informationValue = informationRow?.querySelector(':scope > dd');
-            const hasInformation = Boolean(informationValue?.textContent.trim() || informationValue?.children.length);
-            const existingSeparator = profileBody.querySelector('[data-nmce-badges-separator]');
-            if (hasInformation) {
-              existingSeparator?.remove();
-            } else if (!existingSeparator) {
-              const separator = document.createElement('hr');
-              separator.className = 'my-1';
-              separator.dataset.nmceBadgesSeparator = '';
-              profileBody.append(separator);
+            let factsList = informationRow?.parentElement || null;
+            if (informationRow) {
+              profileBody.querySelector('[data-nmce-badges-separator]')?.remove();
+            } else if (profileBody.matches('.profile-facts')) {
+              let fields = profileBody.querySelector(':scope > [data-fields], :scope > [data-nmce-badges-fields]');
+              if (!fields) {
+                fields = document.createElement('div');
+                fields.dataset.nmceBadgesFields = '';
+                profileBody.append(fields);
+              }
+
+              let separator = fields.querySelector(':scope > hr');
+              if (!separator) {
+                separator = document.createElement('hr');
+                separator.className = 'nmce-separator';
+                separator.dataset.nmceBadgesSeparator = '';
+                fields.prepend(separator);
+              }
+
+              factsList = fields.querySelector(':scope > dl');
+              if (!factsList) {
+                factsList = document.createElement('dl');
+                fields.append(factsList);
+              }
             }
 
             let badgeCardRange = document.createRange();
-            let badgeCardHTML = badgeCardRange.createContextualFragment(`
+            let badgeCardHTML = badgeCardRange.createContextualFragment(factsList ? `
+        <div data-nmce-badges-row>
+          <dt id="badgestitle">Badges</dt>
+          <dd class="service-actions"><div class="services" id="badges"></div></dd>
+        </div>
+        ` : `
         <div class="row g-0 align-items-center" data-nmce-badges-row>
           <div class="col-auto col-lg-3 pe-3"><strong id="badgestitle">Badges</strong></div>
-          <div class="col d-flex flex-wrap justify-content-end justify-content-lg-start" style="margin:0 -0.25rem" id="badges"></div>
+          <div class="col d-flex flex-wrap justify-content-end justify-content-lg-start" id="badges"></div>
         </div>
         `)
             let badgesHTML = userBadges.map(badge => {
@@ -1150,17 +1336,17 @@ window.addEventListener("superstorage-ready", async () => {
 
             badgeCardHTML.querySelector("#badges").innerHTML = badgesHTML.join("");
 
-            profileBody.append(badgeCardHTML)
+            (factsList || profileBody).append(badgeCardHTML)
 
             waitForTooltip(() => {
               const badgesTitle = document.querySelector('#badgestitle');
-              bootstrap.Tooltip.getOrCreateInstance(badgesTitle, {
+              window.bootstrap.Tooltip.getOrCreateInstance(badgesTitle, {
                 placement: "top",
                 boundary: "viewport"
               });
 
               document.querySelectorAll('[src*=badges]').forEach(image => {
-                bootstrap.Tooltip.getOrCreateInstance(image.parentElement, {
+                window.bootstrap.Tooltip.getOrCreateInstance(image.parentElement, {
                   placement: "top",
                   boundary: "viewport"
                 });
@@ -1261,10 +1447,10 @@ window.addEventListener("superstorage-ready", async () => {
     });
 
     // BEDROCK CAPES CONTAINER
-    if (enableBedrockCapes) {
+    if (enableBedrockCapes && window.nmceFetch) {
       if (bedrockOnly) document.documentElement.style.setProperty("--bedrock-only", "none");
 
-      fetch(`https://bedrockviewer.com/api/v1/users/java/${uuid}`)
+      window.nmceFetch(`https://bedrockviewer.com/api/v1/users/java/${uuid}`)
         .then(res => res.json())
         .then(data => {
           if (!data.verified) return;
@@ -1304,7 +1490,7 @@ window.addEventListener("superstorage-ready", async () => {
                 document.documentElement.style.setProperty("--bedrock-only", bedrockOnly ? "none" : "contents");
                 bedrockBtn.firstChild.className = `fas fa-fw ${bedrockOnly ? "fa-eye" : "fa-eye-slash"}`;
               };
-              card.querySelector(".nmce-header-controls").append(bedrockBtn);
+              card.querySelector(".nmce-header-controls")?.append(bedrockBtn);
             }, true);
           });
         }).catch(() => { });
@@ -1393,7 +1579,7 @@ window.addEventListener("superstorage-ready", async () => {
             download.download = `${getProfileUsername() || 'skin'}-art.png`;
             download.click();
           } catch (error) {
-            console.error('[NameMC Extras] Failed to generate skin art.', error);
+            // Leave the current preview intact when generation fails.
           } finally {
             skinArtBtn.removeAttribute('aria-busy');
           }
@@ -1604,7 +1790,8 @@ window.addEventListener("superstorage-ready", async () => {
         applyLateMinecraftCapesViewerExtras();
 
         // make layer button work
-        if (!hideLayers) document.querySelector("#layer-btn").onclick = toggleLayers;
+        const layerButton = document.querySelector("#layer-btn");
+        if (!hideLayers && layerButton) layerButton.onclick = toggleLayers;
 
         // skins
         document.querySelectorAll('.skin-2d').forEach((el, _, els) => {
@@ -1655,81 +1842,47 @@ window.addEventListener("superstorage-ready", async () => {
       }, skinHash);
     });
     if (pinned) {
-      if (!document.querySelector('.text-end > [method=POST]')) {
-        const username = document.querySelector('.align-items-end .col-auto')
-          || document.querySelector('main h1[translate="no"]')?.closest('.col-auto');
-        if (username && username.parentElement && !document.getElementById('pin-user-btn')) {
-          username.parentElement.insertAdjacentHTML('beforeend', `<div class="col">
-        <div class="row justify-content-end">
-          <div class="col text-end">
-            <form method="POST">
-
-
-            </form>
-          </div>
-        </div>
-      </div>`);
-        }
-      }
-
       waitForFunc("UserDataUtils", () => {
-        // Try the success dropdown button (the main follow button)
-        waitForSelector('.text-end > [method=POST]', (form) => {
-          // Create instance from globally available class
+        waitForSelector('.profile-title .relationship .relation-buttons', (actions) => {
           const userDataUtils = new UserDataUtils();
-          if (document.getElementById('pin-user-btn')) {
-            return;
-          }
-          const isPinned = userDataUtils.isPinned(uuid);
+          if (document.getElementById('pin-user-btn')) return;
+
           const pinButton = document.createElement('button');
-          pinButton.className = `btn ${isPinned ? 'btn-warning' : 'btn-outline-secondary'} btn-sm px-0 pin-user-btn`;
+          pinButton.type = 'button';
+          pinButton.className = 'nmce-profile-pin';
           pinButton.id = 'pin-user-btn';
-          pinButton.innerHTML = '<i class="fas fa-thumbtack"></i>';
-          pinButton.title = `${isPinned ? 'Remove from' : 'Add to'} pinned users`;
-          pinButton.style.marginRight = '0.9rem';
-          pinButton.style.width = '30px';
+          pinButton.innerHTML = '<i class="fa-solid fa-thumbtack" aria-hidden="true"></i>';
+
+          const updatePinButton = isPinned => {
+            const label = `${isPinned ? 'Remove from' : 'Add to'} pinned users`;
+            pinButton.dataset.pinned = String(isPinned);
+            pinButton.setAttribute('aria-pressed', String(isPinned));
+            pinButton.setAttribute('aria-label', label);
+            pinButton.title = label;
+            pinButton.innerHTML = '<i class="fa-solid fa-thumbtack" aria-hidden="true"></i>';
+          };
+          updatePinButton(userDataUtils.isPinned(uuid));
 
           pinButton.addEventListener('click', (e) => {
             e.preventDefault();
-            const btn = pinButton;
-            const wasUnpinning = btn.classList.contains('btn-warning');
+            const wasPinned = pinButton.dataset.pinned === 'true';
 
-            btn.disabled = true;
-            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+            pinButton.disabled = true;
+            pinButton.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>';
 
             try {
-              let success = false;
-              if (wasUnpinning) {
-                success = userDataUtils.unpinUser(uuid);
-              } else {
-                success = userDataUtils.pinUser(uuid);
-              }
-
-              if (success) {
-                const newIsPinned = !wasUnpinning;
-                btn.className = `btn ${newIsPinned ? 'btn-warning' : 'btn-outline-secondary'} btn-sm px-0 pin-user-btn`;
-                btn.innerHTML = '<i class="fas fa-thumbtack"></i>';
-                btn.title = `${newIsPinned ? 'Remove from' : 'Add to'} pinned users`;
-              } else {
-                btn.className = `btn ${wasUnpinning ? 'btn-warning' : 'btn-outline-secondary'} btn-sm px-0 pin-user-btn`;
-                btn.innerHTML = '<i class="fas fa-thumbtack"></i>';
-              }
-            } catch (error) {
-              console.error('Error toggling pin status:', error);
-              btn.className = `btn ${wasUnpinning ? 'btn-warning' : 'btn-outline-secondary'} btn-sm px-0 pin-user-btn`;
-              btn.innerHTML = '<i class="fas fa-thumbtack"></i>';
+              const success = wasPinned
+                ? userDataUtils.unpinUser(uuid)
+                : userDataUtils.pinUser(uuid);
+              updatePinButton(success ? !wasPinned : wasPinned);
+            } catch {
+              updatePinButton(wasPinned);
             } finally {
-              btn.disabled = false;
+              pinButton.disabled = false;
             }
           });
 
-          if (form.querySelector('div')) {
-            form.querySelector('div').prepend(pinButton);
-          } else {
-            form.innerHTML = `<div class="mb-3">${form.innerHTML}</div>`;
-            form.querySelector('button')?.classList.remove('mb-3');
-            form.querySelector('div').prepend(pinButton);
-          }
+          actions.prepend(pinButton);
         });
       });
     }

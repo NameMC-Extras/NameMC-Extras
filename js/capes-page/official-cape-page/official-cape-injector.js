@@ -1,3 +1,6 @@
+if (globalThis.nmceSkipPage) {
+  // Skip the temporary Cloudflare challenge document.
+} else {
 // Helper: inject a page-context script.
 // `ordered` scripts download in parallel but execute in insertion order
 // (graph-utils must run before the inject script, which calls its globals).
@@ -19,3 +22,4 @@ injectScript("js/skinview3d.bundle.js");
 // graph-utils must execute before the inject script that uses its globals.
 injectScript("js/capes-page/graph-utils.js", true);
 injectScript("js/capes-page/official-cape-page/official-cape-inject.js", true);
+}

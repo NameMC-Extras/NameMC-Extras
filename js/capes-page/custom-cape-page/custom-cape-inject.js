@@ -135,7 +135,9 @@ window.addEventListener("superstorage-ready", async () => {
   const fixPauseBtn = () => {
     setTimeout(() => {
       var pauseBtn = document.querySelector('#play-pause-btn');
+      if (!pauseBtn) return;
       var pauseIcon = pauseBtn.querySelector('i');
+      if (!pauseIcon) return;
       if (paused) {
         pauseIcon.classList.remove('fa-pause');
         pauseIcon.classList.add('fa-play');
@@ -186,7 +188,9 @@ window.addEventListener("superstorage-ready", async () => {
   const fixStealBtn = () => {
     if (!hideSkinStealer) {
       setTimeout(() => {
-        document.querySelector('#steal-btn').onclick = () => {
+        const stealButton = document.querySelector('#steal-btn');
+        if (!stealButton) return;
+        stealButton.onclick = () => {
           // get cape id (last "/" of url... account for query params)
           const capeId = location.pathname.split("/").slice(-1)[0].split("?")[0];
           window.location.href = `${location.origin}/extras/skin-cape-test?cape=${capeId}&nmceCape=1`;
@@ -197,7 +201,8 @@ window.addEventListener("superstorage-ready", async () => {
 
   const fixDownloadBtn = () => {
     setTimeout(() => {
-      document.querySelector('#download-btn').onclick = downloadCape;
+      const downloadButton = document.querySelector('#download-btn');
+      if (downloadButton) downloadButton.onclick = downloadCape;
     });
   }
 
@@ -231,7 +236,17 @@ window.addEventListener("superstorage-ready", async () => {
     let capeOwners;
     let cape;
     if (categoryId == "bedrock") {
-      const bedrockInfo = await (await fetch(`https://bedrockviewer.com/api/v1/capes/${capeId}`)).json();
+      let bedrockInfo;
+      try {
+        const cached = JSON.parse(superStorage.getItem("supabase_data") || "{}");
+        bedrockInfo = cached?.bedrock_capes?.find(item => item.id === capeId);
+      } catch {}
+      try {
+        const response = await window.nmceFetch(`https://bedrockviewer.com/api/v1/capes/${capeId}`);
+        if (response.ok) bedrockInfo = await response.json();
+      } catch {}
+      if (!bedrockInfo) return;
+      bedrockInfo.users = Array.isArray(bedrockInfo.users) ? bedrockInfo.users : [];
       cape = new CustomCape(bedrockInfo.name, bedrockInfo.description, bedrockInfo.image_data, bedrockInfo.users);
       cape.user_count = bedrockInfo.user_count;
       capeCategory = "Bedrock";
@@ -266,7 +281,6 @@ window.addEventListener("superstorage-ready", async () => {
 
         return titleEl.outerHTML;
       })()}
-    <hr class="mt-0">
     <article class="nmce-cape-layout">
       <div class="nmce-cape-primary">
         <section class="classic-card nmce-viewer-card mb-3">
@@ -345,7 +359,9 @@ window.addEventListener("superstorage-ready", async () => {
           .map(r => r.status === "fulfilled" ? r.value?.name : null);
       }
 
-      document.querySelector(".player-list").innerHTML = (isBedrock ? capeOwners.filter(a => a.java_uuid) : capeOwners).map((u, i) => {
+      const playerList = document.querySelector(".player-list");
+      if (!playerList) return;
+      playerList.innerHTML = (isBedrock ? capeOwners.filter(a => a.java_uuid) : capeOwners).map((u, i) => {
         let userEl;
         if (isBedrock && u.java_uuid) {
           userEl = document.createElement("a");
@@ -439,7 +455,7 @@ window.addEventListener("superstorage-ready", async () => {
 
       waitForTooltip(() => {
         document.querySelectorAll('[data-note]').forEach(element => {
-          bootstrap.Tooltip.getOrCreateInstance(element);
+          window.bootstrap.Tooltip.getOrCreateInstance(element);
         });
       });
     });
@@ -450,7 +466,7 @@ window.addEventListener("superstorage-ready", async () => {
    */
 
   if (categoryId === "bedrock") {
-    loadPage();
+    void loadPage().catch(() => {});
   } else {
     waitForStorage("supabase_data", loadPage);
   }
