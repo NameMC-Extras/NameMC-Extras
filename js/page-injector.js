@@ -373,11 +373,11 @@ observer.observe(window.top.document.documentElement, {
 
     var theme = localStorage.getItem("theme");
     var customThemeOn = superStorage.getItem("customTheme") === "true";
-    var customBg = superStorage.getItem("customBg") || (theme == "dark" ? "#12161A" : "#EEF0F2");
-    var customText = superStorage.getItem("customText") || (theme == "dark" ? "#dee2e6" : "#212529");
-    var customLink = superStorage.getItem("customLink") || (theme == "dark" ? "#7ba7ce" : "#236dad");
-    var customBtn = superStorage.getItem("customBtn") || "#236dad";
     var customBase = superStorage.getItem("customBase") || (theme == "dark" ? "dark" : "light");
+    var customBg = superStorage.getItem("customBg") || (customBase == "dark" ? "#12161A" : "#EEF0F2");
+    var customText = superStorage.getItem("customText") || (customBase == "dark" ? "#dee2e6" : "#212529");
+    var customLink = superStorage.getItem("customLink") || (customBase == "dark" ? "#7ba7ce" : "#236dad");
+    var customBtn = superStorage.getItem("customBtn") || "#236dad";
     var customFont = superStorage.getItem("customFont") || "";
     var customFontSize = superStorage.getItem("customFontSize") || "100";
     var customFontCode = superStorage.getItem("customFontCode") === "true";
@@ -463,10 +463,16 @@ observer.observe(window.top.document.documentElement, {
         try {
             var linkRgb = hexToRgb(customLink);
             var btnRgb = hexToRgb(customBtn);
+            var linkHover = `color-mix(in srgb, ${customLink} 80%, ${customText} 20%)`;
             root.style.setProperty("--bs-body-bg", customBg);
             root.style.setProperty("--bs-body-color", customText);
             root.style.setProperty("--ne-link-rgb", `${linkRgb["r"]}, ${linkRgb["g"]}, ${linkRgb["b"]}`);
+            root.style.setProperty("--bs-link-color", customLink);
+            root.style.setProperty("--bs-link-color-rgb", `${linkRgb["r"]}, ${linkRgb["g"]}, ${linkRgb["b"]}`);
+            root.style.setProperty("--bs-link-hover-color", linkHover);
+            root.style.setProperty("--bs-link-hover-color-rgb", `${linkRgb["r"]}, ${linkRgb["g"]}, ${linkRgb["b"]}`);
             root.style.setProperty("--ne-btn-rgb", `${btnRgb["r"]}, ${btnRgb["g"]}, ${btnRgb["b"]}`);
+            root.style.colorScheme = customBase;
             root.setAttribute("data-bs-theme", customBase);
             if (root.hasAttribute("data-theme")) {
                 const isDarkBase = customBase === "dark";
@@ -490,31 +496,32 @@ observer.observe(window.top.document.documentElement, {
                 root.style.removeProperty("--art-light");
                 root.style.removeProperty("--art-shade");
                 root.style.removeProperty("--art-grid");
-                root.style.setProperty("--page", customBg);
-                root.style.setProperty("--panel", panel);
-                root.style.setProperty("--ink", customText);
-                root.style.setProperty("--emphasis", customText);
-                root.style.setProperty("--muted", `color-mix(in srgb, ${customText} 75%, transparent)`);
-                root.style.setProperty("--accent", customLink);
-                root.style.setProperty("--link-hover", `color-mix(in srgb, ${customLink} 80%, ${customText} 20%)`);
-                root.style.setProperty("--primary", customBtn);
-                root.style.setProperty("--primary-hover", `color-mix(in srgb, ${customBtn} 82%, ${customText} 18%)`);
-                root.style.setProperty("--secondary", customBtn);
-                root.style.setProperty("--secondary-hover", `color-mix(in srgb, ${customBtn} 82%, ${customText} 18%)`);
-                root.style.setProperty("--secondary-active", `color-mix(in srgb, ${customBtn} 72%, ${customText} 28%)`);
-                root.style.setProperty("--focus", customBtn);
-                root.style.setProperty("--line", line);
-                root.style.setProperty("--light-border", panelBorder);
-                root.style.setProperty("--panel-border", panelBorder);
-                root.style.setProperty("--panel-tint", `color-mix(in srgb, ${customText} 4%, transparent)`);
-                root.style.setProperty("--tile", tile);
-                root.style.setProperty("--checker", checker);
-                root.style.setProperty("--soft", `color-mix(in srgb, ${customBg} 88%, ${customLink} 12%)`);
-                root.style.setProperty("--field-border", panelBorder);
-                root.style.setProperty("--field-focus", customBtn);
-                root.style.setProperty("--focus-ring", `0 0 0 .25rem color-mix(in srgb, ${customBtn} 25%, transparent)`);
-                root.style.setProperty("--unread", `color-mix(in srgb, ${customBg} 94%, ${customText} 6%)`);
-                root.style.setProperty("--ad-backdrop", `color-mix(in srgb, ${customBg} 50%, transparent)`);
+                const setAstroThemeVar = (property, value) => root.style.setProperty(property, value, "important");
+                setAstroThemeVar("--page", customBg);
+                setAstroThemeVar("--panel", panel);
+                setAstroThemeVar("--ink", customText);
+                setAstroThemeVar("--emphasis", customText);
+                setAstroThemeVar("--muted", `color-mix(in srgb, ${customText} 75%, transparent)`);
+                setAstroThemeVar("--accent", customLink);
+                setAstroThemeVar("--link-hover", linkHover);
+                setAstroThemeVar("--primary", customBtn);
+                setAstroThemeVar("--primary-hover", `color-mix(in srgb, ${customBtn} 82%, ${customText} 18%)`);
+                setAstroThemeVar("--secondary", customBtn);
+                setAstroThemeVar("--secondary-hover", `color-mix(in srgb, ${customBtn} 82%, ${customText} 18%)`);
+                setAstroThemeVar("--secondary-active", `color-mix(in srgb, ${customBtn} 72%, ${customText} 28%)`);
+                setAstroThemeVar("--focus", customBtn);
+                setAstroThemeVar("--line", line);
+                setAstroThemeVar("--light-border", panelBorder);
+                setAstroThemeVar("--panel-border", panelBorder);
+                setAstroThemeVar("--panel-tint", `color-mix(in srgb, ${customText} 4%, transparent)`);
+                setAstroThemeVar("--tile", tile);
+                setAstroThemeVar("--checker", checker);
+                setAstroThemeVar("--soft", `color-mix(in srgb, ${customBg} 88%, ${customLink} 12%)`);
+                setAstroThemeVar("--field-border", panelBorder);
+                setAstroThemeVar("--field-focus", customBtn);
+                setAstroThemeVar("--focus-ring", `0 0 0 .25rem color-mix(in srgb, ${customBtn} 25%, transparent)`);
+                setAstroThemeVar("--unread", `color-mix(in srgb, ${customBg} 94%, ${customText} 6%)`);
+                setAstroThemeVar("--ad-backdrop", `color-mix(in srgb, ${customBg} 50%, transparent)`);
             }
             root.classList.remove(isAstro ? "customTheme" : "customThemeAstro");
             root.classList.add(isAstro ? "customThemeAstro" : "customTheme");
@@ -1078,7 +1085,12 @@ observer.observe(window.top.document.documentElement, {
                     root.style.removeProperty("--bs-body-bg");
                     root.style.removeProperty("--bs-body-color");
                     root.style.removeProperty("--ne-link-rgb");
+                    root.style.removeProperty("--bs-link-color");
+                    root.style.removeProperty("--bs-link-color-rgb");
+                    root.style.removeProperty("--bs-link-hover-color");
+                    root.style.removeProperty("--bs-link-hover-color-rgb");
                     root.style.removeProperty("--ne-btn-rgb");
+                    root.style.removeProperty("color-scheme");
                     root.classList.remove("customTheme", "customThemeAstro");
                     root.setAttribute("data-bs-theme", "light");
                     clearAstroThemeOverrides("light");
@@ -1087,31 +1099,6 @@ observer.observe(window.top.document.documentElement, {
                     root.style.removeProperty("--bs-tertiary-bg");
                     root.style.removeProperty("--bs-tertiary-bg-rgb");
 
-                    if (customBg == "#12161A" && customText == "#dee2e6") {
-                        var iframeEl = document.createElement("iframe");
-                        iframeEl.width = 0;
-                        iframeEl.height = 0;
-                        iframeEl.style.display = 'none';
-                        iframeEl.srcdoc = `<script>
-                            window.top.document.querySelector("#custombgcolor").jscolor.fromString("#EEF0F2");
-                            window.top.document.querySelector("#customtextcolor").jscolor.fromString("#212529");
-                        </script>`;
-                        root.append(iframeEl);
-                        setTimeout(() => iframeEl.remove(), 1000);
-
-                        superStorage.customBg = "#EEF0F2";
-                        superStorage.customText = "#212529";
-                        superStorage.customBase = "light";
-                        superStorage.customLink = "#236dad";
-                        customBg = "#EEF0F2";
-                        customText = "#212529";
-                        customBase = "light";
-                        customLink = "#236dad";
-                        custombgcolor.value = "#EEF0F2";
-                        customtextcolor.value = "#212529";
-                        selectBase.value = "light";
-                        customlinkcolor.value = "#236dad";
-                    }
                 }
 
                 darkTheme.onclick = () => {
@@ -1121,7 +1108,12 @@ observer.observe(window.top.document.documentElement, {
                     root.style.removeProperty("--bs-body-bg");
                     root.style.removeProperty("--bs-body-color");
                     root.style.removeProperty("--ne-link-rgb");
+                    root.style.removeProperty("--bs-link-color");
+                    root.style.removeProperty("--bs-link-color-rgb");
+                    root.style.removeProperty("--bs-link-hover-color");
+                    root.style.removeProperty("--bs-link-hover-color-rgb");
                     root.style.removeProperty("--ne-btn-rgb");
+                    root.style.removeProperty("color-scheme");
                     root.classList.remove("customTheme", "customThemeAstro");
                     root.setAttribute("data-bs-theme", "dark");
                     clearAstroThemeOverrides("dark");
@@ -1130,31 +1122,6 @@ observer.observe(window.top.document.documentElement, {
                     root.style.removeProperty("--bs-tertiary-bg");
                     root.style.removeProperty("--bs-tertiary-bg-rgb");
 
-                    if (customBg == "#EEF0F2" && customText == "#212529") {
-                        var iframeEl = document.createElement("iframe");
-                        iframeEl.width = 0;
-                        iframeEl.height = 0;
-                        iframeEl.style.display = 'none';
-                        iframeEl.srcdoc = `<script>
-                            window.top.document.querySelector("#custombgcolor").jscolor.fromString("#12161A");
-                            window.top.document.querySelector("#customtextcolor").jscolor.fromString("#dee2e6");
-                        </script>`;
-                        root.append(iframeEl);
-                        setTimeout(() => iframeEl.remove(), 1000);
-
-                        superStorage.customBg = "#12161A";
-                        superStorage.customText = "#dee2e6";
-                        superStorage.customBase = "dark";
-                        superStorage.customLink = "#7ba7ce";
-                        customBg = "#12161A";
-                        customText = "#dee2e6";
-                        customBase = "dark";
-                        customLink = "#7ba7ce";
-                        custombgcolor.value = "#12161A";
-                        customtextcolor.value = "#dee2e6";
-                        selectBase.value = "dark";
-                        customlinkcolor.value = "#7ba7ce";
-                    }
                 }
 
                 custombgcolor.onchange = () => {

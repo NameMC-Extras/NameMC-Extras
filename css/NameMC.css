@@ -1786,6 +1786,40 @@ html[data-theme] #settingsModal .btn-dark {
     background: #212529;
 }
 
+/* Theme choices are previews of fixed themes, not custom-theme action colors. */
+#settingsModal #lightTheme {
+    color: #212529 !important;
+    background-color: #f8f9fa !important;
+    border-color: #f8f9fa !important;
+}
+
+#settingsModal #lightTheme:is(:hover, :focus-visible) {
+    background-color: #d3d4d5 !important;
+    border-color: #c6c7c8 !important;
+}
+
+#settingsModal #darkTheme {
+    color: #fff !important;
+    background-color: #212529 !important;
+    border-color: #212529 !important;
+}
+
+#settingsModal #darkTheme:is(:hover, :focus-visible) {
+    background-color: #424649 !important;
+    border-color: #373b3e !important;
+}
+
+#settingsModal #customTheme {
+    color: #fff !important;
+    background-color: #6c757d !important;
+    border-color: #6c757d !important;
+}
+
+#settingsModal #customTheme:is(:hover, :focus-visible) {
+    background-color: #5c636a !important;
+    border-color: #565e64 !important;
+}
+
 html[data-theme] #settingsModal .btn-group {
     display: flex;
     width: 100%;
