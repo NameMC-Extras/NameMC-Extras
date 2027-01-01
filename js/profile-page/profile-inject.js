@@ -177,6 +177,52 @@ const waitForTooltip = (callback) => {
 const getProfileUsername = () =>
   document.querySelector('main h1[translate="no"]')?.textContent.trim();
 
+// Astro includes the ready-to-render face URL on each gallery canvas, but its
+// gallery module may not hydrate until well after the markup is visible. Paint
+// faces as the canvases stream into the document so the gallery is not left
+// blank while the rest of the profile initializes. The native module can still
+// redraw the same canvases later; this only improves the first paint.
+const profileFaceImages = new Map();
+const getProfileFaceImage = src => {
+  let image = profileFaceImages.get(src);
+  if (image) return image;
+
+  image = new Image();
+  image.decoding = 'async';
+  image.src = src;
+  profileFaceImages.set(src, image);
+  return image;
+};
+
+const paintProfileFace = canvas => {
+  if (!(canvas instanceof HTMLCanvasElement) || canvas.dataset.nmceFacePaintBound) return;
+
+  const src = canvas.dataset.face;
+  if (!src) return;
+  canvas.dataset.nmceFacePaintBound = 'true';
+
+  const image = getProfileFaceImage(src);
+  const paint = () => {
+    if (!canvas.isConnected || !image.naturalWidth) return;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    context.imageSmoothingEnabled = false;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  };
+
+  if (image.complete && image.naturalWidth) paint();
+  else {
+    image.addEventListener('load', paint, { once: true });
+    image.addEventListener('error', () => profileFaceImages.delete(src), { once: true });
+  }
+};
+
+watchSelector(
+  '[data-profile-part="wardrobe"] [data-gallery] canvas[data-face]',
+  paintProfileFace
+);
+
 window.addEventListener("superstorage-ready", async () => {
   const rows = 9;
   const columns = 3;
@@ -1370,9 +1416,16 @@ window.addEventListener("superstorage-ready", async () => {
 
     document.documentElement.append(gadgetIf);
 
-    waitForSelector('.profile-column-right .card.mb-3:has(.table > tbody > tr) > .card-header, [data-profile-part="history"] > h2', (historyTitle) => {
-      const historyCard = historyTitle.closest('[data-profile-part="history"], .card');
-      const historyBody = historyCard.querySelector('tbody');
+    const findReadyHistoryCard = () => {
+      const card = document.querySelector('[data-profile-part="history"], .profile-column-right .card.mb-3:has(.table > tbody)');
+      return card?.querySelector(':scope > h2, :scope > .card-header') && card.querySelector('tbody') ? card : null;
+    };
+
+    waitFor(findReadyHistoryCard, () => {
+      const historyCard = findReadyHistoryCard();
+      const historyTitle = historyCard?.querySelector(':scope > h2, :scope > .card-header');
+      const historyBody = historyCard?.querySelector('tbody');
+      if (!historyCard || !historyTitle || !historyBody || historyCard.querySelector('#historyButtons')) return;
       const historyButtons = ensureHeaderControls(historyTitle);
       historyButtons.id = 'historyButtons';
 
@@ -1496,10 +1549,11 @@ window.addEventListener("superstorage-ready", async () => {
         }).catch(() => { });
     }
 
-    waitForSVSelector('[data-skin-tabs] .skin-grid .skin-2d.skin-button, [data-profile-part="wardrobe"] [data-gallery="worn"] a[data-preview="skin"] canvas', () => {
+    const skinFaceSelector = '[data-skin-tabs] .skin-grid .skin-2d.skin-button, [data-profile-part="wardrobe"] [data-gallery="worn"] a[data-preview="skin"] canvas';
+    waitFor(() => document.querySelectorAll(skinFaceSelector).length > 1, () => {
       setTimeout(createStealBtn);
 
-      var skins = [...document.querySelectorAll('[data-skin-tabs] .skin-grid .skin-2d.skin-button, [data-profile-part="wardrobe"] [data-gallery="worn"] a[data-preview="skin"] canvas')]
+      var skins = [...document.querySelectorAll(skinFaceSelector)]
       var hasMultipleSkins = skins.length > 1;
       if (hasMultipleSkins) {
         const skinsContainer = skins[0].closest('.skin-grid, [data-gallery="worn"]');
@@ -1508,6 +1562,7 @@ window.addEventListener("superstorage-ready", async () => {
         if (!skinsContainer || !skinsTitle) return;
 
         const skinControls = ensureHeaderControls(skinsTitle);
+        if (skinControls.querySelector('#skinArtBtn, #borderBtn')) return;
 
         skinControls.insertAdjacentHTML('afterbegin', `
           <a href="javascript:void(0)" id="skinArtBtn" class="color-inherit" title="Download Skin Art"><i class="fas fa-fw fa-arrow-alt-to-bottom"></i></a>
@@ -1535,7 +1590,7 @@ window.addEventListener("superstorage-ready", async () => {
         });
 
         const buildSkinArt = async () => {
-          const currentSkins = [...document.querySelectorAll('[data-skin-tabs] .skin-grid .skin-2d.skin-button, [data-profile-part="wardrobe"] [data-gallery="worn"] a[data-preview="skin"] canvas')];
+          const currentSkins = [...document.querySelectorAll(skinFaceSelector)];
           const sources = currentSkins.map(getFaceSource).filter(Boolean);
           if (!sources.length) throw new Error('No skin faces were found.');
 
@@ -1590,13 +1645,16 @@ window.addEventListener("superstorage-ready", async () => {
           // native gallery's inline geometry: doing so changes its flex wrap
           // points and moves skins between rows when this setting is toggled.
           skinsContainer.classList.toggle('nmce-skin-borders-hidden', skinArt);
-          skins.forEach(skin => skin.classList.toggle('skinart', skinArt));
+          document.querySelectorAll(skinFaceSelector)
+            .forEach(skin => skin.classList.toggle('skinart', skinArt));
           const icon = borderBtn.querySelector('i');
           if (icon) icon.className = `far fa-fw ${skinArt ? 'fa-border-all' : 'fa-border-style'}`;
           borderBtn.setAttribute('aria-pressed', String(skinArt));
         };
 
         applySkinBorderState();
+        const skinListObserver = new MutationObserver(applySkinBorderState);
+        skinListObserver.observe(skinsContainer, { childList: true, subtree: true });
 
         borderBtn.onclick = () => {
           skinArt = !skinArt;
