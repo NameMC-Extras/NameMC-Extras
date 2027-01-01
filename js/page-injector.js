@@ -1303,14 +1303,6 @@ observer.observe(window.top.document.documentElement, {
                     customTheme.click();
                 }
 
-                if (!customThemeOn) {
-                    if (root.getAttribute("data-bs-theme") == "dark") {
-                        darkTheme.onclick();
-                    } else {
-                        lightTheme.onclick();
-                    }
-                }
-
                 waitForSelector("[data-jscolor]", () => {
                     setTimeout(() => {
                         var iframeEl = document.createElement("iframe");
