@@ -234,13 +234,11 @@ window.addEventListener("superstorage-ready", async () => {
   const capeOrderStorageKey = "profileCapeOrder";
   const capeOrderModeStorageKey = "profileCapeOrderModes";
   const capeReleaseDateStorageKey = "profileCapeReleaseDates";
+  const capeDefaultOrderStorageKey = "profileCapeDefaultOrder";
+  const capeOrderPresetsStorageKey = "profileCapeOrderPresets";
   const capeDefaultOrders = new WeakMap();
   let capeOrderObserver = null;
   let capeOrderFrame = null;
-  let draggedCape = null;
-  let capePointerId = null;
-  let capePointerStart = null;
-  let capePointerMoved = false;
 
   const capeItemKey = item => item.dataset.hash
     || item.querySelector('[data-cape-hash]')?.dataset.capeHash
@@ -263,17 +261,6 @@ window.addEventListener("superstorage-ready", async () => {
     }
   };
 
-  const updateCapeSortLabel = (section, label) => {
-    const summary = section.querySelector('[data-nmce-cape-sort-summary]');
-    if (!summary) return;
-    summary.title = `Sort capes · ${label}`;
-    summary.setAttribute('aria-label', summary.title);
-    section.querySelectorAll('[data-nmce-cape-sort-label]').forEach(choice => {
-      if (choice.dataset.nmceCapeSortLabel === label) choice.setAttribute('aria-current', 'true');
-      else choice.removeAttribute('aria-current');
-    });
-  };
-
   const readCapeOrderModes = () => {
     try {
       const value = JSON.parse(superStorage.getItem(capeOrderModeStorageKey) || '{}');
@@ -283,37 +270,32 @@ window.addEventListener("superstorage-ready", async () => {
     }
   };
 
-  const saveCapeOrder = (section, label = 'Custom order') => {
-    const orders = readCapeOrders();
-    const key = capeCollectionKey(section);
-    orders[key] = getCapeItems(getCapeCollection(section)).map(capeItemKey);
-    superStorage.setItem(capeOrderStorageKey, JSON.stringify(orders));
-    const modes = readCapeOrderModes();
-    modes[key] = label;
-    superStorage.setItem(capeOrderModeStorageKey, JSON.stringify(modes));
-    updateCapeSortLabel(section, label);
+  const readCapeOrderPresets = () => {
+    try {
+      const value = JSON.parse(superStorage.getItem(capeOrderPresetsStorageKey) || '[]');
+      return Array.isArray(value)
+        ? value.filter(preset => typeof preset?.name === 'string' && Array.isArray(preset?.keys))
+        : [];
+    } catch {
+      return [];
+    }
   };
 
-  const clearSavedCapeOrder = section => {
-    const orders = readCapeOrders();
-    const key = capeCollectionKey(section);
-    delete orders[key];
-    superStorage.setItem(capeOrderStorageKey, JSON.stringify(orders));
-    const modes = readCapeOrderModes();
-    delete modes[key];
-    superStorage.setItem(capeOrderModeStorageKey, JSON.stringify(modes));
+  const writeCapeOrderPresets = presets => {
+    superStorage.setItem(capeOrderPresetsStorageKey, JSON.stringify(presets));
   };
 
   const applyCapeOrder = (collection, keys) => {
     const positions = new Map(keys.map((key, index) => [key, index]));
-    getCapeItems(collection)
+    const current = getCapeItems(collection);
+    const ordered = current
       .map((item, index) => ({ item, index }))
       .sort((a, b) => (positions.get(capeItemKey(a.item)) ?? Number.MAX_SAFE_INTEGER)
         - (positions.get(capeItemKey(b.item)) ?? Number.MAX_SAFE_INTEGER) || a.index - b.index)
-      .forEach(({ item }) => collection.append(item));
+      .map(({ item }) => item);
+    if (ordered.every((item, index) => item === current[index])) return;
+    ordered.forEach(item => collection.append(item));
   };
-
-  const officialCapeHash = item => item.getAttribute('href')?.match(/^\/cape\/([a-f\d]{16})(?:[/?#]|$)/i)?.[1]?.toLowerCase();
 
   const readCapeReleaseDates = () => {
     try {
@@ -332,67 +314,409 @@ window.addEventListener("superstorage-ready", async () => {
     return Number.isFinite(timestamp) ? timestamp : null;
   };
 
-  const sortCapesByReleaseDate = async (section, button, direction) => {
-    const collection = getCapeCollection(section);
-    if (!collection || !button) return;
-    const items = getCapeItems(collection);
-    const datedItems = items.map((item, index) => ({ item, index, hash: officialCapeHash(item) }));
-    if (!datedItems.some(entry => entry.hash)) return;
-    setCapeReorderMode(section, false);
+  let capeOrderCatalog = [];
 
-    const icon = button.querySelector('i');
-    button.disabled = true;
-    icon?.classList.add('fa-spin');
+  const saveGlobalCapeOrder = (keys, label = 'Custom order') => {
+    const orders = readCapeOrders();
+    orders['native:java'] = keys;
+    superStorage.setItem(capeOrderStorageKey, JSON.stringify(orders));
+    const modes = readCapeOrderModes();
+    modes['native:java'] = label;
+    superStorage.setItem(capeOrderModeStorageKey, JSON.stringify(modes));
+    document.querySelectorAll('[data-profile-part="wardrobe"] > section.capes').forEach(section => {
+      const collection = getCapeCollection(section);
+      if (collection) applyCapeOrder(collection, keys);
+    });
+  };
+
+  const readOfficialCapeCatalog = () => {
     try {
-      const cached = readCapeReleaseDates();
-      const missing = [...new Set(datedItems.map(entry => entry.hash).filter(hash => hash && !(hash in cached)))];
-      for (let index = 0; index < missing.length; index += 4) {
-        const hashes = missing.slice(index, index + 4);
-        const results = await Promise.allSettled(hashes.map(hash => fetchCapeReleaseDate(hash)));
-        results.forEach((result, resultIndex) => {
-          if (result.status === 'fulfilled' && result.value !== null) cached[hashes[resultIndex]] = result.value;
-        });
-      }
-      superStorage.setItem(capeReleaseDateStorageKey, JSON.stringify(cached));
-
-      datedItems
-        .sort((a, b) => {
-          const aDate = cached[a.hash];
-          const bDate = cached[b.hash];
-          if (!aDate && !bDate) return a.index - b.index;
-          if (!aDate) return 1;
-          if (!bDate) return -1;
-          return direction * (aDate - bDate) || a.index - b.index;
-        })
-        .forEach(({ item }) => collection.append(item));
-      saveCapeOrder(section, direction < 0 ? 'Newest release first' : 'Oldest release first');
+      const data = JSON.parse(superStorage.getItem('supabase_data') || '{}');
+      return Array.isArray(data.nmc_capes)
+        ? data.nmc_capes.filter(cape => /^[a-f\d]{16}$/i.test(cape?.id || ''))
+        : [];
     } catch {
-      // Keep the current order if release history is temporarily unavailable.
-    } finally {
-      if (button.isConnected) button.disabled = false;
-      icon?.classList.remove('fa-spin');
+      return [];
     }
   };
 
-  const setCapeReorderMode = (section, enabled) => {
-    section.classList.toggle('nmce-cape-reorder-active', enabled);
-    const toggle = section.querySelector('[data-nmce-cape-order-toggle]');
-    const label = enabled ? 'Finish reordering capes' : 'Reorder manually (then drag capes)';
-    toggle?.setAttribute('aria-pressed', String(enabled));
-    toggle?.setAttribute('aria-label', label);
-    if (toggle) toggle.title = label;
-    getCapeItems(getCapeCollection(section)).forEach(item => {
-      item.draggable = false;
-      item.querySelectorAll('[draggable]').forEach(child => child.draggable = false);
-      if (enabled) item.tabIndex = 0;
-      else item.removeAttribute('tabindex');
+  const loadNameMCDefaultCapeOrder = async () => {
+    try {
+      const cached = JSON.parse(superStorage.getItem(capeDefaultOrderStorageKey) || '[]');
+      if (Array.isArray(cached?.keys) && cached.keys.length && cached.expires > Date.now()) return cached.keys;
+    } catch { }
+
+    try {
+      const response = await fetch('/capes', { credentials: 'same-origin' });
+      if (!response.ok) throw new Error(`Cape catalog request failed: ${response.status}`);
+      const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const seen = new Set();
+      const pageOrder = [];
+      page.querySelectorAll('a[href^="/cape/"]').forEach(link => {
+        const hash = link.getAttribute('href')?.match(/^\/cape\/([a-f\d]{16})(?:[?#].*)?$/i)?.[1]?.toLowerCase();
+        if (hash && !seen.has(hash)) {
+          seen.add(hash);
+          pageOrder.push(hash);
+        }
+      });
+      // /capes is presented common-to-rare, while profiles use rarity order.
+      const profileOrder = pageOrder.reverse();
+      if (profileOrder.length) {
+        superStorage.setItem(capeDefaultOrderStorageKey, JSON.stringify({
+          keys: profileOrder,
+          expires: Date.now() + 86_400_000
+        }));
+        return profileOrder;
+      }
+    } catch { }
+    return [];
+  };
+
+  const orderCapeCatalog = (catalog, keys) => {
+    const positions = new Map(keys.map((hash, index) => [hash, index]));
+    return catalog
+      .map((cape, index) => ({ cape, index }))
+      .sort((a, b) => (positions.get(a.cape.id) ?? Number.MAX_SAFE_INTEGER)
+        - (positions.get(b.cape.id) ?? Number.MAX_SAFE_INTEGER) || a.index - b.index)
+      .map(({ cape }) => cape);
+  };
+
+  const ensureCapeOrderModal = () => {
+    let modal = document.getElementById('nmce-cape-order-modal');
+    if (modal) return modal;
+
+    modal = document.createElement('div');
+    modal.id = 'nmce-cape-order-modal';
+    modal.className = 'modal fade nmce-cape-order-modal';
+    modal.tabIndex = -1;
+    modal.setAttribute('aria-labelledby', 'nmce-cape-order-title');
+    modal.setAttribute('aria-hidden', 'true');
+    modal.innerHTML = `
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="nmce-cape-order-title">Cape Order</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <div class="nmce-cape-order-toolbar">
+              <p>Drag capes into your preferred order. Changes save automatically and apply to every profile.</p>
+              <div class="nmce-cape-order-buttons">
+                <button type="button" class="nmce-cape-order-command" data-nmce-cape-date-sort="newest"><i class="fa-solid fa-arrow-down-1-9" aria-hidden="true"></i> Newest first</button>
+                <button type="button" class="nmce-cape-order-command" data-nmce-cape-date-sort="oldest"><i class="fa-solid fa-arrow-up-1-9" aria-hidden="true"></i> Oldest first</button>
+                <button type="button" class="nmce-cape-order-command" data-tone="warning" data-nmce-cape-order-reset><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Reset to NameMC default</button>
+              </div>
+              <div class="nmce-cape-order-presets" aria-label="Cape order presets">
+                <select class="control" data-nmce-cape-preset-select aria-label="Saved cape order presets">
+                  <option value="">Saved presets</option>
+                </select>
+                <input class="control" type="text" maxlength="40" placeholder="Preset name" aria-label="Preset name" data-nmce-cape-preset-name>
+                <button type="button" class="nmce-cape-order-command" data-nmce-cape-preset-save><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
+                <button type="button" class="nmce-cape-order-command" data-nmce-cape-preset-apply disabled><i class="fa-solid fa-check" aria-hidden="true"></i> Apply</button>
+                <button type="button" class="nmce-cape-order-command" data-tone="danger" data-nmce-cape-preset-delete disabled aria-label="Delete preset" title="Delete preset"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+              </div>
+            </div>
+            <div class="cape-list nmce-cape-order-list" aria-label="Cape order"></div>
+            <p class="nmce-cape-order-status" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+      </div>`;
+    document.body.append(modal);
+
+    const list = modal.querySelector('.nmce-cape-order-list');
+    const status = modal.querySelector('.nmce-cape-order-status');
+    const currentKeys = () => [...list.querySelectorAll(':scope > a[data-hash]')].map(item => item.dataset.hash);
+    const setStatus = message => {
+      status.textContent = message;
+      clearTimeout(status.nmceTimer);
+      status.nmceTimer = setTimeout(() => { status.textContent = ''; }, 2200);
+    };
+    const persist = (label = 'Custom order') => {
+      saveGlobalCapeOrder(currentKeys(), label);
+      setStatus(`${label} saved.`);
+    };
+
+    const presetSelect = modal.querySelector('[data-nmce-cape-preset-select]');
+    const presetName = modal.querySelector('[data-nmce-cape-preset-name]');
+    const presetApply = modal.querySelector('[data-nmce-cape-preset-apply]');
+    const presetDelete = modal.querySelector('[data-nmce-cape-preset-delete]');
+    const refreshPresets = (selectedName = '') => {
+      const presets = readCapeOrderPresets();
+      presetSelect.replaceChildren(new Option('Saved presets', ''));
+      presets
+        .slice()
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .forEach(preset => presetSelect.add(new Option(preset.name, preset.name)));
+      presetSelect.value = presets.some(preset => preset.name === selectedName) ? selectedName : '';
+      const selected = Boolean(presetSelect.value);
+      presetApply.disabled = !selected;
+      presetDelete.disabled = !selected;
+      return presets;
+    };
+
+    presetSelect.addEventListener('change', () => {
+      const selected = Boolean(presetSelect.value);
+      presetApply.disabled = !selected;
+      presetDelete.disabled = !selected;
+      if (selected) presetName.value = presetSelect.value;
     });
+    modal.querySelector('[data-nmce-cape-preset-save]').addEventListener('click', () => {
+      const name = presetName.value.trim().slice(0, 40);
+      if (!name) {
+        setStatus('Enter a preset name first.');
+        presetName.focus();
+        return;
+      }
+      const presets = readCapeOrderPresets();
+      const existing = presets.find(preset => preset.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+      if (existing) {
+        existing.name = name;
+        existing.keys = currentKeys();
+      } else {
+        presets.push({ name, keys: currentKeys() });
+      }
+      writeCapeOrderPresets(presets);
+      refreshPresets(name);
+      setStatus(`Preset “${name}” saved.`);
+    });
+    presetApply.addEventListener('click', () => {
+      const preset = readCapeOrderPresets().find(entry => entry.name === presetSelect.value);
+      if (!preset) return;
+      const positions = new Map(preset.keys.map((hash, index) => [hash, index]));
+      [...list.children]
+        .map((item, index) => ({ item, index }))
+        .sort((a, b) => (positions.get(a.item.dataset.hash) ?? Number.MAX_SAFE_INTEGER)
+          - (positions.get(b.item.dataset.hash) ?? Number.MAX_SAFE_INTEGER) || a.index - b.index)
+        .forEach(({ item }) => list.append(item));
+      persist(`Preset “${preset.name}”`);
+    });
+    presetDelete.addEventListener('click', () => {
+      const name = presetSelect.value;
+      if (!name) return;
+      writeCapeOrderPresets(readCapeOrderPresets().filter(preset => preset.name !== name));
+      refreshPresets();
+      presetName.value = '';
+      setStatus(`Preset “${name}” deleted.`);
+    });
+    refreshPresets();
+
+    let dragged = null;
+    let pointerId = null;
+    let start = null;
+    let moved = false;
+    let placeholder = null;
+    let pointerOffset = null;
+    const animateCapeShift = beforeRects => {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      list.querySelectorAll(':scope > a[data-hash]:not(.nmce-cape-order-dragging)').forEach(item => {
+        const before = beforeRects.get(item);
+        if (!before) return;
+        const after = item.getBoundingClientRect();
+        const x = before.left - after.left;
+        const y = before.top - after.top;
+        if (!x && !y) return;
+        item.nmceOrderAnimation?.cancel();
+        item.nmceOrderAnimation = item.animate(
+          [{ transform: `translate(${x}px, ${y}px)` }, { transform: 'translate(0, 0)' }],
+          { duration: 140, easing: 'cubic-bezier(.2, .8, .2, 1)' }
+        );
+      });
+    };
+    const movePlaceholder = (target, before) => {
+      if (!placeholder || !target || target === dragged) return;
+      if ((before && target.previousElementSibling === placeholder)
+        || (!before && target.nextElementSibling === placeholder)) return;
+      const beforeRects = new Map([...list.querySelectorAll(':scope > a[data-hash]:not(.nmce-cape-order-dragging)')]
+        .map(item => [item, item.getBoundingClientRect()]));
+      target[before ? 'before' : 'after'](placeholder);
+      animateCapeShift(beforeRects);
+    };
+    list.addEventListener('dragstart', event => event.preventDefault());
+    list.addEventListener('click', event => event.preventDefault());
+    list.addEventListener('pointerdown', event => {
+      if (event.button !== 0) return;
+      const item = event.target.closest('a[data-hash]');
+      if (!item || item.parentElement !== list) return;
+      event.preventDefault();
+      dragged = item;
+      pointerId = event.pointerId;
+      start = { x: event.clientX, y: event.clientY };
+      const rect = item.getBoundingClientRect();
+      pointerOffset = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      moved = false;
+      list.setPointerCapture?.(pointerId);
+    });
+    list.addEventListener('pointermove', event => {
+      if (!dragged || event.pointerId !== pointerId) return;
+      event.preventDefault();
+      if (!moved && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5) return;
+      if (!moved) {
+        moved = true;
+        placeholder = document.createElement('span');
+        placeholder.className = 'nmce-cape-order-placeholder';
+        placeholder.setAttribute('aria-hidden', 'true');
+        dragged.before(placeholder);
+        dragged.classList.add('nmce-cape-order-dragging');
+        document.body.append(dragged);
+      }
+      dragged.style.left = `${event.clientX - pointerOffset.x}px`;
+      dragged.style.top = `${event.clientY - pointerOffset.y}px`;
+
+      const scrollArea = modal.querySelector('.modal-body');
+      const scrollRect = scrollArea.getBoundingClientRect();
+      const edge = 48;
+      if (event.clientY < scrollRect.top + edge) scrollArea.scrollBy(0, -12);
+      else if (event.clientY > scrollRect.bottom - edge) scrollArea.scrollBy(0, 12);
+
+      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('.nmce-cape-order-list > a[data-hash]');
+      if (!target || target === dragged || target.parentElement !== list) return;
+      const rect = target.getBoundingClientRect();
+      const before = event.clientY < rect.top + rect.height / 2
+        || (Math.abs(event.clientY - (rect.top + rect.height / 2)) < rect.height / 3 && event.clientX < rect.left + rect.width / 2);
+      movePlaceholder(target, before);
+    });
+    const finish = event => {
+      if (!dragged || event.pointerId !== pointerId) return;
+      if (list.hasPointerCapture?.(pointerId)) list.releasePointerCapture(pointerId);
+      if (moved && placeholder?.isConnected) placeholder.replaceWith(dragged);
+      dragged.classList.remove('nmce-cape-order-dragging');
+      dragged.style.removeProperty('left');
+      dragged.style.removeProperty('top');
+      if (moved) persist();
+      dragged = null;
+      pointerId = null;
+      start = null;
+      pointerOffset = null;
+      placeholder?.remove();
+      placeholder = null;
+      moved = false;
+    };
+    list.addEventListener('pointerup', finish);
+    list.addEventListener('pointercancel', finish);
+    list.addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+      const item = event.target.closest('a[data-hash]');
+      if (!item) return;
+      const items = [...list.children];
+      const direction = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
+      const target = items[items.indexOf(item) + direction];
+      if (!target) return;
+      event.preventDefault();
+      target[direction < 0 ? 'before' : 'after'](item);
+      persist();
+      item.focus();
+    });
+
+    modal.querySelector('[data-nmce-cape-order-reset]').addEventListener('click', () => {
+      const orders = readCapeOrders();
+      delete orders['native:java'];
+      superStorage.setItem(capeOrderStorageKey, JSON.stringify(orders));
+      const modes = readCapeOrderModes();
+      delete modes['native:java'];
+      superStorage.setItem(capeOrderModeStorageKey, JSON.stringify(modes));
+      renderCapeOrderCatalog(modal, capeOrderCatalog);
+      document.querySelectorAll('[data-profile-part="wardrobe"] > section.capes').forEach(section => {
+        const collection = getCapeCollection(section);
+        const defaults = capeDefaultOrders.get(section);
+        if (collection && defaults) applyCapeOrder(collection, defaults);
+      });
+      setStatus('NameMC default restored.');
+    });
+
+    modal.querySelectorAll('[data-nmce-cape-date-sort]').forEach(button => {
+      button.addEventListener('click', async () => {
+        const direction = button.dataset.nmceCapeDateSort === 'newest' ? -1 : 1;
+        const icon = button.querySelector('i');
+        button.disabled = true;
+        icon?.classList.add('fa-spin');
+        try {
+          const cached = readCapeReleaseDates();
+          const missing = currentKeys().filter(hash => !(hash in cached));
+          for (let index = 0; index < missing.length; index += 4) {
+            const hashes = missing.slice(index, index + 4);
+            const results = await Promise.allSettled(hashes.map(fetchCapeReleaseDate));
+            results.forEach((result, resultIndex) => {
+              if (result.status === 'fulfilled' && result.value !== null) cached[hashes[resultIndex]] = result.value;
+            });
+          }
+          superStorage.setItem(capeReleaseDateStorageKey, JSON.stringify(cached));
+          [...list.children]
+            .map((item, index) => ({ item, index, date: cached[item.dataset.hash] }))
+            .sort((a, b) => (!a.date && !b.date ? a.index - b.index : !a.date ? 1 : !b.date ? -1 : direction * (a.date - b.date) || a.index - b.index))
+            .forEach(({ item }) => list.append(item));
+          if ([...list.children].some(item => cached[item.dataset.hash])) {
+            persist(direction < 0 ? 'Newest release first' : 'Oldest release first');
+          } else {
+            setStatus('Release dates are temporarily unavailable.');
+          }
+        } catch {
+          setStatus('Release dates are temporarily unavailable.');
+        } finally {
+          button.disabled = false;
+          icon?.classList.remove('fa-spin');
+        }
+      });
+    });
+    return modal;
+  };
+
+  const renderCapeOrderCatalog = (modal, catalog) => {
+    const list = modal.querySelector('.nmce-cape-order-list');
+    const saved = readCapeOrders()['native:java'] || [];
+    const positions = new Map(saved.map((hash, index) => [hash, index]));
+    const ordered = catalog
+      .map((cape, index) => ({ cape, index }))
+      .sort((a, b) => (positions.get(a.cape.id) ?? Number.MAX_SAFE_INTEGER) - (positions.get(b.cape.id) ?? Number.MAX_SAFE_INTEGER) || a.index - b.index);
+    list.replaceChildren(...ordered.map(({ cape }) => {
+      const item = document.createElement('a');
+      item.href = `/cape/${cape.id}`;
+      item.dataset.hash = cape.id;
+      item.dataset.preview = 'cape';
+      item.dataset.src = `https://s.namemc.com/i/${cape.id}.png`;
+      item.title = cape.name || cape.id;
+      item.setAttribute('aria-label', cape.name || cape.id);
+      item.tabIndex = 0;
+      const canvas = document.createElement('canvas');
+      canvas.className = 'cape-2d align-top skin-button';
+      canvas.dataset.capeHash = cape.id;
+      canvas.width = 40;
+      canvas.height = 64;
+      const image = new Image();
+      image.decoding = 'async';
+      image.src = item.dataset.src;
+      image.addEventListener('load', () => {
+        if (!canvas.isConnected) return;
+        const context = canvas.getContext('2d');
+        if (!context) return;
+        const scale = getCapeScale(image);
+        context.imageSmoothingEnabled = false;
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, scale, scale, 10 * scale, 16 * scale, 0, 0, canvas.width, canvas.height);
+      }, { once: true });
+      item.append(canvas);
+      return item;
+    }));
+  };
+
+  const openCapeOrderModal = async () => {
+    const modal = ensureCapeOrderModal();
+    const status = modal.querySelector('.nmce-cape-order-status');
+    modal.querySelector('[data-nmce-cape-preset-select]').dispatchEvent(new Event('change'));
+    modal.querySelector('.nmce-cape-order-list').replaceChildren();
+    status.textContent = 'Loading cape order…';
+    modal.dispatchEvent(new Event('nmce:modal-show', { bubbles: true }));
+    const catalog = readOfficialCapeCatalog();
+    const defaults = await loadNameMCDefaultCapeOrder();
+    if (!modal.isConnected) return;
+    capeOrderCatalog = orderCapeCatalog(catalog, defaults);
+    renderCapeOrderCatalog(modal, capeOrderCatalog);
+    status.textContent = capeOrderCatalog.length ? '' : 'Cape data is still loading. Try again in a moment.';
   };
 
   const bindCapeCollection = section => {
     const collection = getCapeCollection(section);
     const items = getCapeItems(collection);
-    if (!collection || items.length < 2) return;
+    if (!collection || !items.length || capeCollectionKey(section) !== 'native:java') return;
 
     if (!capeDefaultOrders.has(section)) capeDefaultOrders.set(section, items.map(capeItemKey));
 
@@ -400,7 +724,7 @@ window.addEventListener("superstorage-ready", async () => {
     if (saved.length) applyCapeOrder(collection, saved);
 
     const heading = section.querySelector(':scope > h2, :scope > .card-header');
-    if (!heading || heading.querySelector('[data-nmce-cape-order-toggle]')) return;
+    if (!heading || heading.querySelector('[data-nmce-cape-order-open]')) return;
     heading.classList.add('nmce-tools-header');
     let controls = heading.querySelector(':scope > .nmce-header-controls');
     if (!controls) {
@@ -409,129 +733,21 @@ window.addEventListener("superstorage-ready", async () => {
       heading.append(controls);
     }
 
-    const createOrderButton = (icon, title) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'nmce-cape-order-action';
-      button.title = title;
-      button.setAttribute('aria-label', title);
-      button.innerHTML = `<i class="fa-solid ${icon}" aria-hidden="true"></i>`;
-      return button;
-    };
-
-    const resetOrder = () => {
-      setCapeReorderMode(section, false);
-      applyCapeOrder(collection, capeDefaultOrders.get(section) || []);
-      clearSavedCapeOrder(section);
-      updateCapeSortLabel(section, 'NameMC default (rarity)');
-    };
-
-    if (items.some(officialCapeHash)) {
-      const sortMenu = document.createElement('details');
-      sortMenu.className = 'nmce-cape-sort-menu';
-      sortMenu.dataset.dropdown = 'end';
-      const sortSummary = document.createElement('summary');
-      sortSummary.className = 'nmce-cape-order-action';
-      sortSummary.dataset.nmceCapeSortSummary = '';
-      sortSummary.innerHTML = '<i class="fa-solid fa-arrow-down-wide-short" aria-hidden="true"></i>';
-      const choices = document.createElement('div');
-      choices.className = 'nmce-cape-sort-choices';
-
-      const addSortChoice = (icon, label, action) => {
-        const choice = document.createElement('button');
-        choice.type = 'button';
-        choice.dataset.nmceCapeSortLabel = label;
-        choice.innerHTML = `<i class="fa-solid ${icon}" aria-hidden="true"></i><span>${label}</span>`;
-        choice.addEventListener('click', async () => {
-          await action(choice);
-          sortMenu.open = false;
-        });
-        choices.append(choice);
-      };
-
-      addSortChoice('fa-ranking-star', 'NameMC default (rarity)', resetOrder);
-      addSortChoice('fa-arrow-down-1-9', 'Newest release first', button => sortCapesByReleaseDate(section, button, -1));
-      addSortChoice('fa-arrow-up-1-9', 'Oldest release first', button => sortCapesByReleaseDate(section, button, 1));
-      sortMenu.append(sortSummary, choices);
-      controls.prepend(sortMenu);
-      updateCapeSortLabel(section, readCapeOrderModes()[capeCollectionKey(section)]
-        || (saved.length ? 'Custom order' : 'NameMC default (rarity)'));
-    } else {
-      const reset = createOrderButton('fa-rotate-left', 'Reset to original order');
-      reset.dataset.nmceCapeOrderReset = '';
-      reset.addEventListener('click', resetOrder);
-      controls.prepend(reset);
-    }
-
-    const toggle = createOrderButton('fa-arrows-up-down-left-right', 'Reorder manually (then drag capes)');
-    toggle.classList.add('nmce-cape-order-toggle');
-    toggle.dataset.nmceCapeOrderToggle = '';
-    toggle.setAttribute('aria-pressed', 'false');
-    toggle.addEventListener('click', () => setCapeReorderMode(section, !section.classList.contains('nmce-cape-reorder-active')));
-    controls.prepend(toggle);
-
-    collection.addEventListener('dragstart', event => event.preventDefault());
-    collection.addEventListener('click', event => {
-      if (section.classList.contains('nmce-cape-reorder-active')) event.preventDefault();
-    });
-    collection.addEventListener('pointerdown', event => {
-      if (event.button !== 0 || !section.classList.contains('nmce-cape-reorder-active')) return;
-      const item = event.target.closest('a');
-      if (!getCapeItems(collection).includes(item)) return;
-      event.preventDefault();
-      draggedCape = item;
-      capePointerId = event.pointerId;
-      capePointerStart = { x: event.clientX, y: event.clientY };
-      capePointerMoved = false;
-      collection.setPointerCapture?.(event.pointerId);
-    });
-    collection.addEventListener('pointermove', event => {
-      if (!draggedCape || event.pointerId !== capePointerId) return;
-      event.preventDefault();
-      if (!capePointerMoved) {
-        const distance = Math.hypot(event.clientX - capePointerStart.x, event.clientY - capePointerStart.y);
-        if (distance < 5) return;
-        capePointerMoved = true;
-        draggedCape.classList.add('nmce-cape-order-dragging');
-      }
-      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('a');
-      if (!target || target === draggedCape || target.parentElement !== collection) return;
-      const rect = target.getBoundingClientRect();
-      const before = event.clientY < rect.top + rect.height / 2
-        || (Math.abs(event.clientY - (rect.top + rect.height / 2)) < rect.height / 3 && event.clientX < rect.left + rect.width / 2);
-      target[before ? 'before' : 'after'](draggedCape);
-    });
-    const finishPointerReorder = event => {
-      if (!draggedCape || event.pointerId !== capePointerId) return;
-      if (collection.hasPointerCapture?.(event.pointerId)) collection.releasePointerCapture(event.pointerId);
-      draggedCape?.classList.remove('nmce-cape-order-dragging');
-      if (capePointerMoved) saveCapeOrder(section);
-      draggedCape = null;
-      capePointerId = null;
-      capePointerStart = null;
-      capePointerMoved = false;
-    };
-    collection.addEventListener('pointerup', finishPointerReorder);
-    collection.addEventListener('pointercancel', finishPointerReorder);
-    collection.addEventListener('keydown', event => {
-      if (!section.classList.contains('nmce-cape-reorder-active') || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
-      const item = event.target.closest('a');
-      const current = getCapeItems(collection);
-      const index = current.indexOf(item);
-      const direction = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
-      const target = current[index + direction];
-      if (!target) return;
-      event.preventDefault();
-      target[direction < 0 ? 'before' : 'after'](item);
-      saveCapeOrder(section);
-      item.focus();
-    });
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'nmce-cape-order-action';
+    button.dataset.nmceCapeOrderOpen = '';
+    button.title = 'Manage cape order';
+    button.setAttribute('aria-label', 'Manage cape order');
+    button.innerHTML = '<i class="fa-solid fa-arrow-down-wide-short" aria-hidden="true"></i>';
+    button.addEventListener('click', openCapeOrderModal);
+    controls.prepend(button);
   };
 
   const reconcileCapeOrder = () => {
     capeOrderFrame = null;
     const wardrobe = document.querySelector('[data-profile-part="wardrobe"], .col-md-auto.order-md-1');
-    if (!wardrobe || draggedCape) return;
+    if (!wardrobe) return;
     [...wardrobe.children]
       .filter(child => child.matches('section.capes:not(:has(form[action*="optifine.net"])), [data-nmce-cape-card]'))
       .forEach(bindCapeCollection);
