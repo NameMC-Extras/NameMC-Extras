@@ -233,7 +233,6 @@ window.addEventListener("superstorage-ready", async () => {
   };
   const capeOrderStorageKey = "profileCapeOrder";
   const capeOrderModeStorageKey = "profileCapeOrderModes";
-  const capeReleaseDateStorageKey = "profileCapeReleaseDates";
   const capeDefaultOrderStorageKey = "profileCapeDefaultOrder";
   const capeOrderPresetsStorageKey = "profileCapeOrderPresets";
   const capeDefaultOrders = new WeakMap();
@@ -297,21 +296,19 @@ window.addEventListener("superstorage-ready", async () => {
     ordered.forEach(item => collection.append(item));
   };
 
-  const readCapeReleaseDates = () => {
-    try {
-      const value = JSON.parse(superStorage.getItem(capeReleaseDateStorageKey) || '{}');
-      return value && !Array.isArray(value) && typeof value === 'object' ? value : {};
-    } catch {
-      return {};
+  const getCapeReleaseTimestamp = cape => {
+    if (typeof cape?.releaseDate === 'string' && cape.releaseDate.trim()) {
+      const timestamp = Date.parse(cape.releaseDate);
+      if (Number.isFinite(timestamp)) return timestamp;
     }
-  };
 
-  const fetchCapeReleaseDate = async hash => {
-    const response = await fetch(`https://cors.faav.top/fyz/v2/${hash}/usage?start=0&end=${Date.now()}`);
-    if (!response.ok) throw new Error(`Cape history request failed: ${response.status}`);
-    const data = await response.json();
-    const timestamp = Number(data?.t?.[0]);
-    return Number.isFinite(timestamp) ? timestamp : null;
+    // A year-only value is intentionally less precise, but remains useful for
+    // older capes whose exact release day is unknown. Capes from the same year
+    // retain their existing catalog order.
+    const releaseYear = Number(cape?.releaseYear);
+    return Number.isInteger(releaseYear) && releaseYear >= 2009 && releaseYear <= 9999
+      ? Date.UTC(releaseYear, 0, 1)
+      : null;
   };
 
   let capeOrderCatalog = [];
@@ -624,37 +621,33 @@ window.addEventListener("superstorage-ready", async () => {
     });
 
     modal.querySelectorAll('[data-nmce-cape-date-sort]').forEach(button => {
-      button.addEventListener('click', async () => {
+      button.addEventListener('click', () => {
         const direction = button.dataset.nmceCapeDateSort === 'newest' ? -1 : 1;
-        const icon = button.querySelector('i');
-        button.disabled = true;
-        icon?.classList.add('fa-spin');
-        try {
-          const cached = readCapeReleaseDates();
-          const missing = currentKeys().filter(hash => !(hash in cached));
-          for (let index = 0; index < missing.length; index += 4) {
-            const hashes = missing.slice(index, index + 4);
-            const results = await Promise.allSettled(hashes.map(fetchCapeReleaseDate));
-            results.forEach((result, resultIndex) => {
-              if (result.status === 'fulfilled' && result.value !== null) cached[hashes[resultIndex]] = result.value;
-            });
-          }
-          superStorage.setItem(capeReleaseDateStorageKey, JSON.stringify(cached));
-          [...list.children]
-            .map((item, index) => ({ item, index, date: cached[item.dataset.hash] }))
-            .sort((a, b) => (!a.date && !b.date ? a.index - b.index : !a.date ? 1 : !b.date ? -1 : direction * (a.date - b.date) || a.index - b.index))
-            .forEach(({ item }) => list.append(item));
-          if ([...list.children].some(item => cached[item.dataset.hash])) {
-            persist(direction < 0 ? 'Newest release first' : 'Oldest release first');
-          } else {
-            setStatus('Release dates are temporarily unavailable.');
-          }
-        } catch {
-          setStatus('Release dates are temporarily unavailable.');
-        } finally {
-          button.disabled = false;
-          icon?.classList.remove('fa-spin');
+        const releaseDates = new Map(capeOrderCatalog.map(cape => [
+          cape.id.toLowerCase(),
+          getCapeReleaseTimestamp(cape)
+        ]));
+        const entries = [...list.children].map((item, index) => ({
+          item,
+          index,
+          date: releaseDates.get(item.dataset.hash.toLowerCase()) ?? null
+        }));
+        const datedCount = entries.filter(entry => entry.date !== null).length;
+        if (!datedCount) {
+          setStatus('No release dates have been added to the cape catalog yet.');
+          return;
         }
+
+        entries
+          .sort((a, b) => (a.date === null && b.date === null
+            ? a.index - b.index
+            : a.date === null
+              ? 1
+              : b.date === null
+                ? -1
+                : direction * (a.date - b.date) || a.index - b.index))
+          .forEach(({ item }) => list.append(item));
+        persist(direction < 0 ? 'Newest release first' : 'Oldest release first');
       });
     });
     return modal;
