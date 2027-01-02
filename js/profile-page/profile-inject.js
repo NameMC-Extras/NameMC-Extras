@@ -854,7 +854,13 @@ window.addEventListener("superstorage-ready", async () => {
     const canvas = document.createElement("canvas");
     canvas.className = "cape-2d align-top skin-button";
     if (missing) canvas.classList.add("cape-missing");
-    const hash = `custom-${name.replace(/\s+/g, "-").toLowerCase()}`;
+    const capeSlug = name.trim().replace(/\s+/g, "-").toLowerCase();
+    let sourceHash = 2166136261;
+    for (let index = 0; index < src.length; index++) {
+      sourceHash ^= src.charCodeAt(index);
+      sourceHash = Math.imul(sourceHash, 16777619);
+    }
+    const hash = `custom-${capeSlug || (sourceHash >>> 0).toString(16)}`;
     canvas.dataset.capeHash = hash;
     capeDB[hash] = src;
 
@@ -886,9 +892,7 @@ window.addEventListener("superstorage-ready", async () => {
     link.dataset.hash = hash;
     link.dataset.src = src;
     if (onJava) link.dataset.onJava = "";
-    link.dataset.toggle = "tooltip";
-    link.dataset.html = "true";
-    if (name) link.title = name;
+    if (name) link.setAttribute("aria-label", name);
 
     if (nativeItem) {
       copyAstroScopeAttributes(nativeItem, link);
@@ -905,6 +909,20 @@ window.addEventListener("superstorage-ready", async () => {
   let capeEventsAttached = false;
   let selectedCapeEl = null;
 
+  const clearCapePreviewSelection = () => {
+    document.querySelectorAll('[data-preview="cape"].skin-button-selected, .cape-2d.skin-button-selected')
+      .forEach(element => element.classList.remove("skin-button-selected"));
+    selectedCapeEl = null;
+  };
+
+  const selectCapePreview = canvas => {
+    if (!(canvas instanceof Element)) return;
+    clearCapePreviewSelection();
+    canvas.classList.add("skin-button-selected");
+    canvas.closest('[data-preview="cape"]')?.classList.add("skin-button-selected");
+    selectedCapeEl = canvas;
+  };
+
   function attachCapeEvents() {
     if (capeEventsAttached) return;
     capeEventsAttached = true;
@@ -913,12 +931,7 @@ window.addEventListener("superstorage-ready", async () => {
       const target = e.target.closest(".cape-2d");
       if (!target || target === selectedCapeEl) return;
 
-      if (selectedCapeEl) {
-        selectedCapeEl.classList.remove("skin-button-selected");
-      }
-
-      target.classList.add("skin-button-selected");
-      selectedCapeEl = target;
+      selectCapePreview(target);
 
       const hash = target.dataset.capeHash;
       if (!hash) return;
@@ -1300,7 +1313,7 @@ window.addEventListener("superstorage-ready", async () => {
       createCapeCard([
         new CapeTemplate(
           capeUrl,
-          data.animated_cape_url ? "Animated Cape" : "Static Cape",
+          "",
           "",
           `https://minecraftcapes.net/user/${uuidNoDash}`
         )
@@ -2035,9 +2048,7 @@ window.addEventListener("superstorage-ready", async () => {
         waitForSupabase(async (supabase_data) => {
           const userCapeIds = supabase_data.user_capes.filter(obj => obj.user === uuid).filter(obj => typeof obj.equipped === "undefined" || obj.equipped).map(v => v.cape);
           if (userCapeIds.length > 0) {
-            document.querySelectorAll('.cape-2d').forEach((el) => {
-              el.classList.remove('skin-button-selected');
-            });
+            clearCapePreviewSelection();
 
             const userCapes = supabase_data.capes.filter(b => userCapeIds.includes(b.id));
             await skinViewer.loadCape(userCapes[0].image_src);
@@ -2089,12 +2100,9 @@ window.addEventListener("superstorage-ready", async () => {
         fixPauseBtn();
 
         // capes
-        document.querySelectorAll('.cape-2d').forEach((el, _, els) => {
+        document.querySelectorAll('.cape-2d').forEach((el) => {
           el.onmouseover = () => {
-            els.forEach((el) => {
-              el.classList.remove('skin-button-selected');
-            });
-            el.classList.add('skin-button-selected');
+            selectCapePreview(el);
             currentCape = el.getAttribute('data-cape') || el.dataset.hash;
             nmceCape = false;
             const capeSource = el.dataset.src || window.namemc.images[currentCape]?.src;

@@ -936,7 +936,7 @@ observer.observe(window.top.document.documentElement, {
         const capesSection = [
             toggle("hideOptifine", "OptiFine", "", !hideOptifine),
             toggle("bedrockCapes", "Bedrock", "Only on verified Bedrock Viewer profiles", bedrockCapes),
-            toggle("mccCapes", "MinecraftCapes", "", mccCapes)
+            toggle("mccCapes", "MinecraftCapes Mod", "", mccCapes)
         ].join("");
 
         const siteSection = [

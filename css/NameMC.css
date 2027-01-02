@@ -1359,16 +1359,15 @@ html[data-theme] [data-profile-part="wardrobe"] section.capes[data-nmce-cape-car
 }
 
 html[data-theme] section.capes[data-nmce-cape-card]:not([data-nmce-native-cape-scope]) .nmce-injected-cape-list > a {
-    box-sizing: content-box;
+    box-sizing: border-box;
     display: grid;
     place-items: center;
     width: 40px;
     height: 64px;
     margin: 2px;
-    padding: 3px;
-    overflow: hidden;
+    padding: 0;
     background: var(--art-grid) 0 0 / 22px 22px;
-    border: 1px solid transparent;
+    border: 0;
     border-radius: var(--radius-sm, var(--radius));
     color: inherit;
 }
@@ -1389,7 +1388,20 @@ html[data-theme] .nmce-injected-cape-list > a > canvas {
     width: 40px;
     height: 64px;
     margin: 0;
+    padding: 0 !important;
+    border: 0 !important;
     border-radius: calc(var(--radius-sm, 0.25rem) / 2);
+}
+
+/* Astro's generated cape-link rules include an inset intended for its own
+   image markup. Injected canvases already render at the final 40x64 size. */
+html[data-theme] section.capes[data-nmce-cape-card] .nmce-injected-cape-list > a {
+    padding: 0 !important;
+}
+
+html[data-theme] section.capes[data-nmce-cape-card] .nmce-injected-cape-list > a.skin-button-selected {
+    background: var(--primary) !important;
+    box-shadow: 0 0 6px var(--primary) !important;
 }
 
 /* ---- NameMC Astro compatibility ----
