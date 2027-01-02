@@ -441,6 +441,45 @@ html[data-theme] hr.nmce-separator {
     font-size: 0 !important;
 }
 
+.nmce-copy-feedback {
+    position: fixed;
+    z-index: 2147483647;
+    max-width: calc(100vw - 12px);
+    padding: .3rem .5rem;
+    color: var(--tooltip-ink, var(--ink, #fff));
+    background: var(--tooltip, var(--tile, #212529));
+    border: 1px solid color-mix(in srgb, var(--ink, currentColor) 30%, transparent);
+    border-radius: var(--radius-sm, .25rem);
+    box-shadow: 0 .2rem .5rem rgba(0, 0, 0, .18);
+    font-size: .8125rem;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-50%, -100%) scale(.96);
+    transition: opacity 100ms ease, transform 100ms ease;
+}
+
+.nmce-copy-feedback[data-placement="bottom"] {
+    transform: translate(-50%, 0) scale(.96);
+}
+
+.nmce-copy-feedback.show {
+    opacity: 1;
+    transform: translate(-50%, -100%) scale(1);
+}
+
+.nmce-copy-feedback.show[data-placement="bottom"] {
+    transform: translate(-50%, 0) scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nmce-copy-feedback {
+        transition: none;
+    }
+}
+
 [data-nmce-copy-icon="true"] .fa-copy {
     font-size: 1rem !important;
 }

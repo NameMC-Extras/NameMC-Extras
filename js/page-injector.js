@@ -240,6 +240,45 @@
     });
     copyButtonObserver.observe(root, { childList: true, subtree: true });
 
+    let copyFeedbackTimer = null;
+    const showCopyFeedback = copyButton => {
+        document.querySelector('.nmce-copy-feedback')?.remove();
+        clearTimeout(copyFeedbackTimer);
+
+        const feedback = document.createElement('span');
+        feedback.className = 'nmce-copy-feedback';
+        feedback.setAttribute('role', 'status');
+        const copiedLabel = (copyButton.dataset.copied || 'Copied').replace(/!+$/, '');
+        feedback.textContent = `${copiedLabel}!`;
+        document.body.append(feedback);
+
+        const anchor = copyButton.getBoundingClientRect();
+        const bubble = feedback.getBoundingClientRect();
+        const left = Math.min(
+            window.innerWidth - bubble.width / 2 - 6,
+            Math.max(bubble.width / 2 + 6, anchor.left + anchor.width / 2)
+        );
+        const roomAbove = anchor.top >= bubble.height + 10;
+        feedback.style.left = `${left}px`;
+        feedback.style.top = `${roomAbove ? anchor.top - 7 : anchor.bottom + 7}px`;
+        feedback.dataset.placement = roomAbove ? 'top' : 'bottom';
+        requestAnimationFrame(() => feedback.classList.add('show'));
+
+        copyFeedbackTimer = setTimeout(() => {
+            feedback.classList.remove('show');
+            setTimeout(() => feedback.remove(), 120);
+        }, 1000);
+    };
+
+    document.addEventListener('click', event => {
+        const copyButton = event.target.closest?.(copyButtonSelector);
+        if (!copyButton || copyButton.matches(':disabled, [aria-disabled="true"]')) return;
+        // Let NameMC's native Copy module (or the legacy clipboard handler) run
+        // first; this is only the consistent success confirmation it no longer
+        // supplies on every layout.
+        queueMicrotask(() => showCopyFeedback(copyButton));
+    });
+
     await superStorage._ready;
 
     // bypass anti ad blocker
